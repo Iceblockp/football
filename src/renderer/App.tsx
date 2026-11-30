@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ApiFixture, Band, Bet, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, Market, Match, Outcome, Rule, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
+import type { ApiFixture, Band, Bet, BodyBaseSide, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, Market, Match, Outcome, Rule, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
 import { BODY_ODDS_PRESETS, TOTAL_ODDS_PRESETS, formatBandSummary, parseMyanmarOdds } from '../shared/odds';
 
 const uid = () => crypto.randomUUID();
@@ -85,6 +85,33 @@ const parseQuickEntry = (input: string, teams: Team[]): QuickRequest | string =>
   const numeric = Number(unit === 'k' || unit === 'm' || unit === 'w' || unit === 'l' ? match[2].slice(0, -1) : match[2]);
   const multiplier = unit === 'k' ? 1_000 : unit === 'w' ? 10_000 : unit === 'l' ? 100_000 : unit === 'm' ? 1_000_000 : 1;
   return numeric > 0 ? { team, action: match[1] as QuickAction, amount: numeric * multiplier } : 'လောင်းငွေသည် 0 ထက်ကြီးရမည်။';
+};
+type QuickRuleChangeItem = { market: Market; code: string; parsed: NonNullable<ReturnType<typeof parseMyanmarOdds>> };
+type QuickRuleRequest = { team: Team; changes: QuickRuleChangeItem[] };
+const parseQuickRuleChange = (input: string, teams: Team[]): QuickRuleRequest | string => {
+  const raw = input.trim();
+  if (!raw) return 'Quick rule code ထည့်ပါ။ ဥပမာ chb1+80, cho2-60';
+  const rawLower = raw.toLowerCase();
+  const team = [...teams].sort((a, b) => b.code.length - a.code.length).find(item => rawLower.startsWith(item.code.toLowerCase()));
+  if (!team) return 'Team code မတွေ့ပါ။ Teams မှာ short code အရင်ထည့်ပါ။';
+  const rest = raw.slice(team.code.length).replace(/\s*([+-])\s*/g, '$1').replace(/[,/]+/g, ' ').trim();
+  if (!rest) return 'Rule ထည့်ပါ။ ဥပမာ chb1+80 (BD), cho2-60 (O/U), ch b1+80 o2-60';
+  const tokenRegex = /(ou|[bou])\s*([^\sbou]+)/gi;
+  const tokens = [...rest.matchAll(tokenRegex)];
+  const consumed = rest.replace(tokenRegex, '').trim();
+  if (!tokens.length || consumed) return 'Format မမှန်ပါ။ ဥပမာ chb1+80, cho2-60, chu2.5, ch b1+80 o2-60';
+  const changes: QuickRuleChangeItem[] = [];
+  const seenMarkets = new Set<Market>();
+  for (const match of tokens) {
+    const market: Market = match[1].toLowerCase() === 'b' ? 'body' : 'total';
+    if (seenMarkets.has(market)) return `${market === 'body' ? 'BD' : 'O/U'} ကို တစ်ကြိမ်သာ ထည့်ပါ။`;
+    seenMarkets.add(market);
+    const code = match[2].trim().toUpperCase();
+    const parsed = parseMyanmarOdds(code);
+    if (!parsed) return `Rule “${code}” ကို နားမလည်ပါ။ ဥပမာ 1+80, 2-60, 0.5, D, 2D`;
+    changes.push({ market, code, parsed });
+  }
+  return { team, changes };
 };
 const action = (outcome: Outcome, rate: number): Band => ({ outcome, rate: outcome === 'refund' ? 0 : Number(rate) || 0 });
 const bodyBaseSide = (rule: Rule) => rule.bodyBaseSide ?? 'home';
@@ -368,7 +395,7 @@ export function App() {
   const [transferDestination, setTransferDestination] = useState<Bookmaker>('messenger');
   const [newChannelName, setNewChannelName] = useState('');
   const [matchForm, setMatchForm] = useState({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] as Rule[] }); const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
-  const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editingBetId, setEditingBetId] = useState<string | null>(null); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntry, setQuickEntry] = useState(''); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
+  const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editingBetId, setEditingBetId] = useState<string | null>(null); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntryMode, setQuickEntryMode] = useState<'bet' | 'rule'>('bet'); const [quickEntry, setQuickEntry] = useState(''); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [quickRuleInput, setQuickRuleInput] = useState(''); const [quickRuleCandidates, setQuickRuleCandidates] = useState<{ request: QuickRuleRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState(''); const [apiKeyConfigured, setApiKeyConfigured] = useState(false); const [apiMessage, setApiMessage] = useState(''); const [automationBusy, setAutomationBusy] = useState(false); const [nextAutomationCheckAt, setNextAutomationCheckAt] = useState<number | null>(null); const [automationClock, setAutomationClock] = useState(Date.now()); const [viberSendBusy, setViberSendBusy] = useState(false);
   const [fixturePicker, setFixturePicker] = useState<{ match: Match; fixtures: ApiFixture[]; searchDate: string } | null>(null); const [fixtureFilter, setFixtureFilter] = useState(''); const [fixturePickerLoading, setFixturePickerLoading] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false); const [bulkJson, setBulkJson] = useState(''); const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null); const [bulkError, setBulkError] = useState(''); const [bulkTargetChannels, setBulkTargetChannels] = useState<string[] | null>(null); const [bulkApiQueue, setBulkApiQueue] = useState<string[]>([]); const [bulkApiBusy, setBulkApiBusy] = useState(false);
@@ -748,7 +775,7 @@ export function App() {
     setActiveBookmaker(id);
     flash(`${name} ကို Messenger commission default ဖြင့် ထည့်ပြီးပါပြီ။`);
   };
-  const resetMatchForm = () => { setEditingMatchId(null); setMatchForm({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] }); };
+  const resetMatchForm = () => { setEditingMatchId(null); setQuickRuleCandidates(null); setMatchForm({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] }); };
   const addMatch = async (e: React.FormEvent) => { e.preventDefault(); if (!store || !matchForm.home.trim() || !matchForm.away.trim()) return flash('အသင်းနှစ်သင်းလုံး ထည့်ပါ။'); const previous = editingMatchId ? matches.find(x => x.id === editingMatchId) : undefined; const history = previous?.rules.filter(rule => rule.status === 'closed') ?? []; const provisionalIds = new Set(previous?.rules.filter(rule => rule.provisional).map(rule => rule.id) ?? []); const finalizedRules = previous ? matchForm.rules.map(rule => provisionalIds.has(rule.id) ? { ...rule, provisional: false } : rule) : matchForm.rules; const nextDayKickoff = matchForm.nextDay || matchForm.time < '06:00'; const updated: Match = { id: previous?.id || uid(), time: matchForm.time, rules: previous ? [...history, ...finalizedRules] : matchForm.rules, date: activeDate, bookmaker: previous?.bookmaker ?? activeBookmaker, home: matchForm.home.trim(), away: matchForm.away.trim(), homeScore: previous?.homeScore ?? null, awayScore: previous?.awayScore ?? null, postponed: previous?.postponed ?? false, kickoffAt: kickoffIso(activeDate, matchForm.time, nextDayKickoff), apiFixtureId: previous?.apiFixtureId, apiHome: previous?.apiHome, apiAway: previous?.apiAway, apiSidesReversed: previous?.apiSidesReversed, apiStatus: previous?.apiStatus, apiLeague: previous?.apiLeague, resultSource: previous?.resultSource, resultCheckedAt: previous?.resultCheckedAt }; const provisionalBets = previous ? bets.filter(bet => bet.matchId === previous.id && provisionalIds.has(bet.ruleId)) : []; if (provisionalBets.length && !await askConfirm(`Temporary rule ဖြင့် ထိုးထားသော record ${provisionalBets.length} ခုကို ယခု actual rule ဖြင့် update လုပ်မလား?`)) return; const refreshedBets = previous ? bets.map(bet => { const newRule = updated.rules.find(rule => rule.id === bet.ruleId); return newRule && provisionalIds.has(bet.ruleId) ? { ...bet, ruleSnapshot: structuredClone(newRule) } : bet; }) : bets; await save({ ...store, matches: previous ? matches.map(x => x.id === previous.id ? updated : x) : [...matches, updated], bets: refreshedBets }); resetMatchForm(); flash(previous && provisionalBets.length ? `Actual rule ကိုအတည်ပြုပြီး record ${provisionalBets.length} ခုကို update လုပ်ပြီးပါပြီ။` : previous ? 'Active rule များကို ပြင်ပြီးပါပြီ။ ပိတ်ထားသော rule history မပြောင်းပါ။' : nextDayKickoff ? `Match ကို ${nextDate(activeDate)} မနက်အစောပိုင်း kickoff အဖြစ် သိမ်းပြီးပါပြီ။` : 'Match နှင့် temporary default rule များကို သိမ်းပြီးပါပြီ။'); };
   const effectiveBulkTargets = useMemo(
     () => (bulkTargetChannels ?? [activeBookmaker]).filter(id => enabledChannels.some(c => c.id === id)),
@@ -1127,6 +1154,107 @@ export function App() {
     if (candidates.length > 1) { setQuickCandidates({ request: parsed, matches: candidates }); return; }
     await saveQuickBet(parsed, candidates[0]);
   };
+  const quickRulePreview = useMemo(() => {
+    if (!quickRuleInput.trim()) return null;
+    const parsed = parseQuickRuleChange(quickRuleInput, teams);
+    if (typeof parsed === 'string') return { error: parsed };
+    const candidates = dayMatches.filter(match => match.home === parsed.team.name || match.away === parsed.team.name);
+    return { request: parsed, candidates };
+  }, [quickRuleInput, teams, dayMatches]);
+  const applyQuickRuleChange = async (request: QuickRuleRequest, match: Match) => {
+    if (!store) return;
+    const now = new Date().toISOString();
+    const side: BodyBaseSide = match.home === request.team.name ? 'home' : 'away';
+    const newRules: Rule[] = request.changes.map(change => ({
+      id: uid(),
+      market: change.market,
+      code: change.code,
+      ...change.parsed,
+      ...(change.market === 'body' ? { bodyBaseSide: side } : {}),
+      status: 'active' as const,
+      effectiveAt: now,
+      provisional: false,
+    }));
+    const changingMarkets = new Set(newRules.map(rule => rule.market));
+    const updatedMatch: Match = {
+      ...match,
+      rules: [
+        ...match.rules.map(rule => rule.status === 'closed' || !changingMarkets.has(rule.market)
+          ? rule
+          : { ...rule, status: 'closed' as const, closedAt: now }),
+        ...newRules,
+      ],
+    };
+    await save({ ...store, matches: matches.map(item => item.id === match.id ? updatedMatch : item) });
+    setQuickRuleInput('');
+    setQuickRuleCandidates(null);
+    const summaryText = request.changes.map(c => c.market === 'body' ? `BD ${c.code} (${request.team.name})` : `O/U ${c.code}`).join(' · ');
+    flash(`✓ ${match.home} vs ${match.away} · ${summaryText} ဖွင့်ပြီးပါပြီ။`);
+  };
+  const submitQuickRuleChange = async () => {
+    const parsed = parseQuickRuleChange(quickRuleInput, teams);
+    if (typeof parsed === 'string') return flash(parsed);
+    const candidates = dayMatches.filter(match => match.home === parsed.team.name || match.away === parsed.team.name);
+    if (candidates.length === 0) return flash(`${parsed.team.name} ပါသော ${activeDate} match မတွေ့ပါ။`);
+    if (candidates.length > 1) { setQuickRuleCandidates({ request: parsed, matches: candidates }); return; }
+    await applyQuickRuleChange(parsed, candidates[0]);
+  };
+  const renderQuickRuleBox = (compact = false, showHeader = true) => (
+    <div className={`quick-rule-box ${compact ? 'compact' : ''}`}>
+      {showHeader && (
+        <div className="quick-rule-head">
+          <b>🔄 Quick Rule Change</b>
+          <small><code>chb1+80</code> (BD) · <code>cho2-60</code> / <code>chu2-60</code> (O/U) · <code>ch b1+80 o2-60</code> (နှစ်ခုလုံး)</small>
+        </div>
+      )}
+      <div className="quick-entry-controls">
+        <input
+          value={quickRuleInput}
+          onChange={e => { setQuickRuleInput(e.target.value); setQuickRuleCandidates(null); }}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void submitQuickRuleChange(); } }}
+          placeholder="team code + b/o/u + rule code (ဥပမာ chb1+80)"
+        />
+        <button type="button" onClick={() => void submitQuickRuleChange()}>Update ↵</button>
+      </div>
+      {quickRulePreview && (
+        'error' in quickRulePreview ? (
+          <div className="quick-rule-preview error">{quickRulePreview.error}</div>
+        ) : quickRulePreview.candidates.length === 0 ? (
+          <div className="quick-rule-preview error">{quickRulePreview.request.team.name} ပါသော {activeDate} match မတွေ့ပါ။</div>
+        ) : quickRulePreview.candidates.length > 1 ? (
+          <div className="quick-rule-preview warn">⚠️ {quickRulePreview.request.team.name} ပါသော Match {quickRulePreview.candidates.length} ပွဲတွေ့သည် — Enter နှိပ်ပြီး ရွေးပါ</div>
+        ) : (
+          <div className="quick-rule-preview ok">
+            <span>✓ {quickRulePreview.candidates[0].time} · <b>{quickRulePreview.candidates[0].home} vs {quickRulePreview.candidates[0].away}</b></span>
+            <span className="quick-rule-preview-changes">
+              {quickRulePreview.request.changes.map(change => {
+                const match = quickRulePreview.candidates[0];
+                const current = match.rules.find(r => r.market === change.market && r.status !== 'closed');
+                return (
+                  <span key={change.market}>
+                    {change.market === 'body' ? 'BD' : 'O/U'}: <s>{current?.code ?? '—'}</s> ➔ <b>{change.code}</b>
+                    {change.market === 'body' && ` (${quickRulePreview.request.team.name} အခြေခံ)`}
+                  </span>
+                );
+              })}
+            </span>
+          </div>
+        )
+      )}
+      {quickRuleCandidates && (
+        <div className="quick-candidates">
+          <b>{quickRuleCandidates.request.team.name} ပါသော match {quickRuleCandidates.matches.length} ပွဲတွေ့သည် — တစ်ပွဲရွေးပါ</b>
+          <div>
+            {quickRuleCandidates.matches.map(match => (
+              <button type="button" className="secondary" key={match.id} onClick={() => void applyQuickRuleChange(quickRuleCandidates.request, match)}>
+                {match.time} · {match.home} vs {match.away}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
   const stopTeamVoiceRecording = () => {
     if (recordingTimeoutRef.current !== null) { window.clearTimeout(recordingTimeoutRef.current); recordingTimeoutRef.current = null; }
     if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
@@ -1991,7 +2119,7 @@ export function App() {
   }
   if (!store) return <main className="loading">Football Bet POS ဖွင့်နေသည်…</main>;
   return <main><header><div><p className="eyebrow">OFFLINE DESKTOP POS</p><h1>Football Bet POS</h1></div><div className="workspace-picker" style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}><div className="day-picker"><label>ဒိုင် / Channel<select value={activeBookmaker} onChange={e => { setActiveBookmaker(e.target.value); resetBetForm(); resetMatchForm(); }}>{enabledChannels.map(channel => <option value={channel.id} key={channel.id}>{channel.name}</option>)}</select></label><small>Match နှင့် လောင်းကြေး သီးခြားထားသည်</small></div><div className="day-picker"><label>အလုပ်လုပ်မည့်ရက်<input type="date" value={activeDate} onChange={e => { setActiveDate(e.target.value); resetBetForm(); resetMatchForm(); }}/></label><small>ရက်ပြောင်းလျှင် စာရင်းများ မပေါင်းပါ</small></div></div><nav>{([['matches','Matches & Rules'],['ledger','လောင်းမှတ်တမ်း'],['report','Daily Report'],['analytics','Analytics'],['settings','Settings']] as const).map(([id, text]) => <button key={id} className={page === id ? 'active' : ''} onClick={() => setPage(id)}>{text}</button>)}</nav></header>{notice && <div className="notice">{notice}</div>}<div className="page-content">
-  {page === 'matches' && <section className="grid"><article className="card form-card"><h2>Match အသစ်နှင့် Rule သတ်မှတ်ရန်</h2><p className="muted">{activeDate} အတွက် match ထည့်နေသည်။ အသင်းများကို Settings → Team list မှာ အရင်သတ်မှတ်ပြီး short code ဖြင့် Quick Entry သုံးနိုင်သည်။</p>{teams.length === 0 && <div className="team-warning">Team list မရှိသေးပါ။ Settings မှာ အသင်းနှင့် short code အရင်ထည့်ပါ။</div>}<form onSubmit={addMatch}><div className="form-grid"><label>Time<input type="time" value={matchForm.time} onChange={e => setMatchForm({ ...matchForm, time: e.target.value })}/></label><TeamSelect label="ဘယ်အသင်း" value={matchForm.home} teams={teams} onChange={home => setMatchForm({ ...matchForm, home })}/><TeamSelect label="ညာအသင်း" value={matchForm.away} teams={teams} onChange={away => setMatchForm({ ...matchForm, away })}/></div>{matchForm.rules.map((rule, index) => <div className="rule-box" key={rule.id}><div className="rule-head"><b>{index + 1}. Flexible rule</b>{matchForm.rules.length > 1 && <button type="button" className="link danger" onClick={() => setMatchForm({ ...matchForm, rules: matchForm.rules.filter(x => x.id !== rule.id) })}>ဖျက်</button>}</div><RuleEditor rule={rule} home={matchForm.home} away={matchForm.away} onChange={next => setMatchForm({ ...matchForm, rules: matchForm.rules.map(x => x.id === rule.id ? next : x) })}/></div>)}<button type="button" className="secondary" onClick={() => setMatchForm({ ...matchForm, rules: [...matchForm.rules, defaultRule('body')] })}>+ Rule ထပ်ထည့်</button><button type="submit">Match သိမ်းမည်</button></form></article><article className="card scroll-list-card"><div className="match-list-head"><h2>{activeDate} Match များ</h2>{otherChannels.length > 0 && <button type="button" className="secondary compact-clone-btn" disabled={dayMatches.length === 0} onClick={openCloneModal}>📤 Channel များသို့ ကူးမည်</button>}</div><div className="match-list-toolbar"><div className="match-list-search"><input value={matchListSearch} onChange={e => setMatchListSearch(e.target.value)} placeholder="🔍 Team name/code, time, league သို့ rule code ရှာရန်"/>{matchListSearch && <button type="button" className="link" onClick={() => setMatchListSearch('')}>ရှင်းမည်</button>}</div><span>{visibleMatchCards.length} / {dayMatches.length} ပွဲ</span></div><div className="card-scroll">{dayMatches.length === 0 ? <p className="muted">ဤရက်အတွက် Match မရှိသေးပါ။ ရက်ဟောင်း data မပေါင်းပါ။</p> : visibleMatchCards.length === 0 ? <p className="empty">“{matchListSearch}” နှင့်ကိုက်ညီသော Match မတွေ့ပါ။</p> : visibleMatchCards.map(m => <MatchCard key={m.id} match={m} onSave={saveResult}/>)}</div></article></section>}
+  {page === 'matches' && <section className="grid"><article className="card form-card"><h2>Match အသစ်နှင့် Rule သတ်မှတ်ရန်</h2><p className="muted">{activeDate} အတွက် match ထည့်နေသည်။ အသင်းများကို Settings → Team list မှာ အရင်သတ်မှတ်ပြီး short code ဖြင့် Quick Entry သုံးနိုင်သည်။</p>{teams.length === 0 && <div className="team-warning">Team list မရှိသေးပါ။ Settings မှာ အသင်းနှင့် short code အရင်ထည့်ပါ။</div>}<form onSubmit={addMatch}><div className="form-grid"><label>Time<input type="time" value={matchForm.time} onChange={e => setMatchForm({ ...matchForm, time: e.target.value })}/></label><TeamSelect label="ဘယ်အသင်း" value={matchForm.home} teams={teams} onChange={home => setMatchForm({ ...matchForm, home })}/><TeamSelect label="ညာအသင်း" value={matchForm.away} teams={teams} onChange={away => setMatchForm({ ...matchForm, away })}/></div>{matchForm.rules.map((rule, index) => <div className="rule-box" key={rule.id}><div className="rule-head"><b>{index + 1}. Flexible rule</b>{matchForm.rules.length > 1 && <button type="button" className="link danger" onClick={() => setMatchForm({ ...matchForm, rules: matchForm.rules.filter(x => x.id !== rule.id) })}>ဖျက်</button>}</div><RuleEditor rule={rule} home={matchForm.home} away={matchForm.away} onChange={next => setMatchForm({ ...matchForm, rules: matchForm.rules.map(x => x.id === rule.id ? next : x) })}/></div>)}<button type="button" className="secondary" onClick={() => setMatchForm({ ...matchForm, rules: [...matchForm.rules, defaultRule('body')] })}>+ Rule ထပ်ထည့်</button><button type="submit">Match သိမ်းမည်</button></form></article><article className="card scroll-list-card"><div className="match-list-head"><h2>{activeDate} Match များ</h2>{otherChannels.length > 0 && <button type="button" className="secondary compact-clone-btn" disabled={dayMatches.length === 0} onClick={openCloneModal}>📤 Channel များသို့ ကူးမည်</button>}</div>{renderQuickRuleBox(true)}<div className="match-list-toolbar"><div className="match-list-search"><input value={matchListSearch} onChange={e => setMatchListSearch(e.target.value)} placeholder="🔍 Team name/code, time, league သို့ rule code ရှာရန်"/>{matchListSearch && <button type="button" className="link" onClick={() => setMatchListSearch('')}>ရှင်းမည်</button>}</div><span>{visibleMatchCards.length} / {dayMatches.length} ပွဲ</span></div><div className="card-scroll">{dayMatches.length === 0 ? <p className="muted">ဤရက်အတွက် Match မရှိသေးပါ။ ရက်ဟောင်း data မပေါင်းပါ။</p> : visibleMatchCards.length === 0 ? <p className="empty">“{matchListSearch}” နှင့်ကိုက်ညီသော Match မတွေ့ပါ။</p> : visibleMatchCards.map(m => <MatchCard key={m.id} match={m} onSave={saveResult}/>)}</div></article></section>}
   {page === 'ledger' && (
     <section className="grid">
       <article className="card form-card">
@@ -2001,11 +2129,19 @@ export function App() {
         </div>
         <p className="muted">{activeDate} အတွက် မှတ်တမ်းထည့်နေသည်။ အသင်း သို့မဟုတ် Over/Under ကို ချက်ချင်းနှိပ်၍ ရွေးချယ်နိုင်ပါသည်။</p>
         <div className="quick-entry-box">
-          <div><b>⚡ Quick Entry</b><small>ဥပမာ <code>chb50000</code> (BD) · <code>chu50k</code> (Up) · <code>mud5w</code> (Down)</small></div>
-          <div className="quick-entry-controls"><input autoFocus value={quickEntry} onChange={e => { setQuickEntry(e.target.value); setQuickCandidates(null); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void submitQuickEntry(); } }} placeholder="team code + b/u/d + amount"/><button type="button" onClick={() => void submitQuickEntry()}>Enter ↵</button></div>
-          <small><b>b</b> = Body · <b>u</b> = Up · <b>d</b> = Down · <b>k</b> = 1,000 · <b>w</b> = 10,000 · <b>l</b> = 100,000 · <b>m</b> = 1,000,000</small>
-          {insertAfterBetId && <small className="quick-insert-note">↳ Quick Entry record ကို ရွေးထားသော No. ၏နောက်သို့ ထည့်မည်</small>}
-          {quickCandidates && <div className="quick-candidates"><b>{quickCandidates.request.team.name} ပါသော match {quickCandidates.matches.length} ပွဲတွေ့သည် — တစ်ပွဲရွေးပါ</b><div>{quickCandidates.matches.map(match => <button type="button" className="secondary" key={match.id} onClick={() => void saveQuickBet(quickCandidates.request, match)}>{match.time} · {match.home} vs {match.away}</button>)}</div></div>}
+          <div className="quick-entry-mode-header">
+            <div className="quick-mode-tabs" role="group" aria-label="Quick entry mode">
+              <button type="button" className={quickEntryMode === 'bet' ? 'selected' : ''} onClick={() => setQuickEntryMode('bet')}>⚡ Quick Bet</button>
+              <button type="button" className={quickEntryMode === 'rule' ? 'selected' : ''} onClick={() => setQuickEntryMode('rule')}>🔄 Quick Rule</button>
+            </div>
+            <small>{quickEntryMode === 'bet' ? <>ဥပမာ <code>chb50000</code> (BD) · <code>chu50k</code> (Up) · <code>mud5w</code> (Down)</> : <>ဥပမာ <code>chb1+80</code> (BD) · <code>cho2-60</code> (O/U) · <code>ch b1+80 o2-60</code></>}</small>
+          </div>
+          {quickEntryMode === 'bet' ? <>
+            <div className="quick-entry-controls"><input autoFocus value={quickEntry} onChange={e => { setQuickEntry(e.target.value); setQuickCandidates(null); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void submitQuickEntry(); } }} placeholder="team code + b/u/d + amount"/><button type="button" onClick={() => void submitQuickEntry()}>Enter ↵</button></div>
+            <small><b>b</b> = Body · <b>u</b> = Up · <b>d</b> = Down · <b>k</b> = 1,000 · <b>w</b> = 10,000 · <b>l</b> = 100,000 · <b>m</b> = 1,000,000</small>
+            {insertAfterBetId && <small className="quick-insert-note">↳ Quick Entry record ကို ရွေးထားသော No. ၏နောက်သို့ ထည့်မည်</small>}
+            {quickCandidates && <div className="quick-candidates"><b>{quickCandidates.request.team.name} ပါသော match {quickCandidates.matches.length} ပွဲတွေ့သည် — တစ်ပွဲရွေးပါ</b><div>{quickCandidates.matches.map(match => <button type="button" className="secondary" key={match.id} onClick={() => void saveQuickBet(quickCandidates.request, match)}>{match.time} · {match.home} vs {match.away}</button>)}</div></div>}
+          </> : renderQuickRuleBox(true, false)}
           <div className="quick-match-reference"><b>ဒီနေ့ Match code များ</b><div>{dayMatches.length === 0 ? <small>Match မရှိသေးပါ။</small> : dayMatches.map(match => { const homeCode = teams.find(team => team.name === match.home)?.code ?? '—'; const awayCode = teams.find(team => team.name === match.away)?.code ?? '—'; return <div className="quick-match-card" key={match.id}><span>{match.time}</span><b>{match.home} <code>{homeCode}</code></b><em>vs</em><b>{match.away} <code>{awayCode}</code></b></div>; })}</div></div>
         </div>
         {insertAfterBetId && <div className="late-entry-box" style={{ marginBottom: '12px' }}><b>↳ ရွေးထားသော record ၏နောက်တွင် ထည့်မည်</b><button type="button" className="link" style={{ float: 'right' }} onClick={() => setInsertAfterBetId(null)}>မထည့်တော့ပါ</button><small style={{ display: 'block', marginTop: '3px' }}>သိမ်းပြီးလျှင် နောက်က No. များ အလိုအလျောက်ရွှေ့မည်။</small></div>}
