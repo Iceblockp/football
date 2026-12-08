@@ -5,7 +5,7 @@ import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { ApiFixture, BookmakerSettings, Channel, CommonVoiceKey, Store, Team, TransferPackage, TransferPackageCore } from '../shared/models';
+import type { ApiFixture, BookmakerSettings, Channel, CommonVoiceKey, PdfExportOptions, Store, Team, TransferPackage, TransferPackageCore } from '../shared/models';
 
 const defaultViberSettings = (): BookmakerSettings => ({ mode: 'direct', playerWinDeduction: 3, playerLossRebate: 2, winTaxRate: 0, turnoverCommissionRate: 0 });
 const defaultMessengerSettings = (): BookmakerSettings => ({ mode: 'summary', playerWinDeduction: 0, playerLossRebate: 0, winTaxRate: 5, turnoverCommissionRate: 2 });
@@ -140,11 +140,15 @@ async function apiFootball(path: string): Promise<ApiFixture[]> {
   if (errors?.length) throw new Error(errors.join(', '));
   return (Array.isArray(body.response) ? body.response : []).map(normalizeFixture);
 }
-async function renderPdf(target: string, html: string) {
+async function renderPdf(target: string, html: string, options?: PdfExportOptions) {
   const report = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   try {
     await report.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const pdf = await report.webContents.printToPDF({ printBackground: true, pageSize: 'A4', landscape: true });
+    const pdf = await report.webContents.printToPDF({
+      printBackground: true,
+      pageSize: options?.pageSize ?? 'A4',
+      landscape: options?.landscape ?? true,
+    });
     await writeFile(target, pdf);
   } finally { report.destroy(); }
 }
@@ -719,10 +723,10 @@ app.whenReady().then(() => {
     if (target.canceled || !target.filePath) return false;
     await writeFile(target.filePath, '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\n'), 'utf8'); return true;
   });
-  ipcMain.handle('report:pdf', async (e, title: string, html: string) => {
+  ipcMain.handle('report:pdf', async (e, title: string, html: string, options?: PdfExportOptions) => {
     trusted(e); const target = await dialog.showSaveDialog({ title: 'Export PDF', defaultPath: `${title}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
     if (target.canceled || !target.filePath) return false;
-    await renderPdf(target.filePath, html); return true;
+    await renderPdf(target.filePath, html, options); return true;
   });
   ipcMain.handle('report:pdf:auto', async (e, title: string, html: string) => {
     trusted(e);

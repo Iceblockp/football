@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiFixture, Band, Bet, BodyBaseSide, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, Market, Match, Outcome, Rule, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
 import { BODY_ODDS_PRESETS, TOTAL_ODDS_PRESETS, formatBandSummary, parseMyanmarOdds } from '../shared/odds';
 
@@ -390,6 +390,9 @@ export function App() {
   const [analyticsMatchSearch, setAnalyticsMatchSearch] = useState('');
   const [analyticsDetailSearch, setAnalyticsDetailSearch] = useState('');
   const [analyticsView, setAnalyticsView] = useState<ViewMode | null>(null);
+  const [analyticsDetailMatchKey, setAnalyticsDetailMatchKey] = useState<string | null>(null);
+  const [analyticsCopied, setAnalyticsCopied] = useState(false);
+  const [analyticsMultiplier, setAnalyticsMultiplier] = useState<string>('1');
   const [settingsTab, setSettingsTab] = useState<'general' | 'report' | 'matches' | 'voice' | 'automation'>('general');
   const [activeBookmaker, setActiveBookmaker] = useState<Bookmaker>('viber');
   const [transferDestination, setTransferDestination] = useState<Bookmaker>('messenger');
@@ -2389,11 +2392,92 @@ export function App() {
       ? matchOptions.filter(opt => `${opt.home} ${opt.away} ${opt.apiLeague ?? ''} ${opt.time} ${opt.date}`.toLowerCase().includes(matchQuery))
       : matchOptions;
     const detailQuery = analyticsDetailSearch.trim().toLowerCase();
-    const detailRows = detailQuery
+    const analyticsBetLabel = (s: Settlement) => s.rule.market === 'body'
+      ? (s.bet.selection === 'home' ? s.match.home : s.match.away)
+      : `${s.match.home} ${s.bet.selection === 'up' ? 'G+' : 'G-'}`;
+    const matchedDetailRows = detailQuery
       ? filteredSettlements.filter(s =>
-        `${s.bet.note} ${s.match.home} ${s.match.away} ${channelName(store, s.bet.bookmaker)} ${s.rule.code} ${selectionLabel(s)}`.toLowerCase().includes(detailQuery)
+        `${s.bet.note} ${s.match.home} ${s.match.away} ${channelName(store, s.bet.bookmaker)} ${s.rule.code} ${analyticsBetLabel(s)}`.toLowerCase().includes(detailQuery)
       )
       : filteredSettlements;
+    const channelOrder = new Map(channels.map((ch, idx) => [ch.id, idx]));
+    const detailRows = [...matchedDetailRows].sort((a, b) =>
+      (channelOrder.get(a.bet.bookmaker) ?? 999) - (channelOrder.get(b.bet.bookmaker) ?? 999)
+    );
+    const parsedMultiplier = Number(analyticsMultiplier);
+    const effectiveMultiplier = analyticsMultiplier.trim() !== '' && Number.isFinite(parsedMultiplier) ? parsedMultiplier : 1;
+    const calcMultiplierNet = (winAmount: number, loseAmountAbs: number) => (winAmount - loseAmountAbs) * effectiveMultiplier;
+
+    const detailGroups: { channelId: string; rows: Settlement[]; totalStake: number; totalWin: number; totalLose: number; net: number }[] = [];
+    const groupMap = new Map<string, Settlement[]>();
+    for (const s of detailRows) {
+      const list = groupMap.get(s.bet.bookmaker);
+      if (list) list.push(s);
+      else groupMap.set(s.bet.bookmaker, [s]);
+    }
+    for (const [channelId, rows] of groupMap.entries()) {
+      const chSettings = getChannelSettings(store, channelId);
+      let totalStake = 0;
+      let totalWin = 0;
+      let totalLose = 0;
+      for (const s of rows) {
+        totalStake += s.bet.amount;
+        const res = viewResult(s, chSettings, effectiveAnalyticsView);
+        if (res.gross > 0) totalWin += res.gross;
+        else if (res.gross < 0) totalLose += Math.abs(res.gross);
+      }
+      detailGroups.push({ channelId, rows, totalStake, totalWin, totalLose, net: calcMultiplierNet(totalWin, totalLose) });
+    }
+    const detailGrandStake = detailGroups.reduce((sum, g) => sum + g.totalStake, 0);
+    const detailGrandWin = detailGroups.reduce((sum, g) => sum + g.totalWin, 0);
+    const detailGrandLose = detailGroups.reduce((sum, g) => sum + g.totalLose, 0);
+    const detailGrandNet = calcMultiplierNet(detailGrandWin, detailGrandLose);
+    const channelOverallNet = calcMultiplierNet(overallTotals.grossWin, Math.abs(overallTotals.grossLoss));
+    const dateScopeLabel = analyticsDateMode === 'day'
+      ? activeDate
+      : analyticsDateMode === 'range'
+        ? `${analyticsFrom <= analyticsTo ? analyticsFrom : analyticsTo} to ${analyticsFrom <= analyticsTo ? analyticsTo : analyticsFrom}`
+        : 'All Dates';
+    const selectedMatchOpt = effectiveMatchKey !== 'all' ? matchOptions.find(opt => opt.key === effectiveMatchKey) : undefined;
+    const scopeSubtitle = `${dateScopeLabel} · ${effectiveAnalyticsView === 'dai' ? 'Dai View' : 'Player View'} · Multiplier ×${effectiveMultiplier}${selectedMatchOpt ? ` · ${selectedMatchOpt.home} vs ${selectedMatchOpt.away}` : ''}`;
+    const pdfBaseStyle = '@page{margin:8mm}body{font-family:Arial,"Noto Sans Myanmar",sans-serif;padding:0;margin:0;color:#13261a}h1{font-size:15px;margin:0 0 3px}p.sub{margin:0 0 10px;font-size:10px;color:#556b59}table{width:auto;max-width:100%;border-collapse:collapse;font-size:10px}td,th{border:1px solid #8da393;padding:4px 6px;text-align:left}th{background:#d6e7b0;white-space:nowrap}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.positive{color:#137645;font-weight:bold}.negative{color:#b23b36;font-weight:bold}.group-start td{border-top:2px solid #7f9d79}.group-total td{background:#eef5e9;font-weight:bold;border-top:1px solid #9db695;border-bottom:2px solid #7f9d79}.grand-total td{background:#e4eedc;font-weight:bold;border-top:2px solid #6b8b65}';
+
+    const exportAnalyticsChannelsPdf = async () => {
+      if (!channelRows.length) return flash('PDF ထုတ်ရန် Channel data မရှိပါ။');
+      const rowsHtml = channelRows.map(({ channel, totals: t }) => {
+        const netVal = calcMultiplierNet(t.grossWin, Math.abs(t.grossLoss));
+        const netClass = netVal > 0 ? 'positive' : netVal < 0 ? 'negative' : '';
+        return `<tr><td><b>${escapeHtml(channel.name)}</b></td><td class="num positive">${t.grossWin ? `+${money(t.grossWin)}` : '0'}</td><td class="num negative">${t.grossLoss ? `-${money(t.grossLoss)}` : '0'}</td><td class="num ${netClass}"><b>${escapeHtml(signedFmt(netVal))}</b></td></tr>`;
+      }).join('');
+      const overallClass = channelOverallNet > 0 ? 'positive' : channelOverallNet < 0 ? 'negative' : '';
+      const footerHtml = `<tr class="grand-total"><td>TOTAL (${channelRows.length} Channels)</td><td class="num positive">+${money(overallTotals.grossWin)}</td><td class="num negative">-${money(overallTotals.grossLoss)}</td><td class="num ${overallClass}"><b>${escapeHtml(signedFmt(channelOverallNet))}</b></td></tr>`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pdfBaseStyle}</style></head><body><h1>Channel အလိုက် နှိုင်းယှဉ်ချက်</h1><p class="sub">${escapeHtml(scopeSubtitle)}</p><table><thead><tr><th>Channel / ဒိုင်</th><th class="num">WIN (Gross)</th><th class="num">LOSE (Gross)</th><th class="num">Net TOTAL (×${escapeHtml(String(effectiveMultiplier))})</th></tr></thead><tbody>${rowsHtml}</tbody><tfoot>${footerHtml}</tfoot></table></body></html>`;
+      if (await window.footballPos.data.exportPdf(`analytics-channels-${dateScopeLabel.replace(/\s+/g, '-')}`, html, { pageSize: 'A5', landscape: false })) {
+        flash('Channel နှိုင်းယှဉ်ချက် PDF export ပြီးပါပြီ။');
+      }
+    };
+
+    const exportAnalyticsDetailsPdf = async () => {
+      if (!detailGroups.length) return flash('PDF ထုတ်ရန် မှတ်တမ်းမရှိပါ။');
+      const bodyHtml = detailGroups.map((group, groupIdx) => {
+        const chSettings = getChannelSettings(store, group.channelId);
+        const chName = channelName(store, group.channelId);
+        const itemRows = group.rows.map((s, rowIdx) => {
+          const res = viewResult(s, chSettings, effectiveAnalyticsView);
+          const isGroupStart = groupIdx > 0 && rowIdx === 0;
+          return `<tr${isGroupStart ? ' class="group-start"' : ''}><td>${escapeHtml(chName)}</td><td><b>${escapeHtml(analyticsBetLabel(s))}</b></td><td>${escapeHtml(`${marketLabel(s.rule)} ${s.rule.code}`)}</td><td class="num">${money(s.bet.amount)}</td><td class="num positive">${res.gross > 0 ? money(res.gross) : ''}</td><td class="num negative">${res.gross < 0 ? `-${money(res.gross)}` : ''}</td><td></td></tr>`;
+        }).join('');
+        const netClass = group.net > 0 ? 'positive' : group.net < 0 ? 'negative' : '';
+        const groupTotalRow = `<tr class="group-total"><td colspan="3">${escapeHtml(chName)} — TOTAL (${group.rows.length} ခု)</td><td class="num">${money(group.totalStake)}</td><td class="num positive">${group.totalWin ? `+${money(group.totalWin)}` : '0'}</td><td class="num negative">${group.totalLose ? `-${money(group.totalLose)}` : '0'}</td><td class="num ${netClass}">${escapeHtml(signedFmt(group.net))}</td></tr>`;
+        return itemRows + groupTotalRow;
+      }).join('');
+      const grandClass = detailGrandNet > 0 ? 'positive' : detailGrandNet < 0 ? 'negative' : '';
+      const footerHtml = `<tr class="grand-total"><td colspan="3">GRAND TOTAL (${detailRows.length} ခု)</td><td class="num">${money(detailGrandStake)}</td><td class="num positive">+${money(detailGrandWin)}</td><td class="num negative">-${money(detailGrandLose)}</td><td class="num ${grandClass}">${escapeHtml(signedFmt(detailGrandNet))}</td></tr>`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pdfBaseStyle}</style></head><body><h1>အသေးစိတ် မှတ်တမ်းများ</h1><p class="sub">${escapeHtml(scopeSubtitle)}</p><table><thead><tr><th>Group</th><th>Bet</th><th>Rule</th><th class="num">ထိုးငွေ</th><th class="num">WIN</th><th class="num">LOSE</th><th class="num">Net (×${escapeHtml(String(effectiveMultiplier))})</th></tr></thead><tbody>${bodyHtml}</tbody><tfoot>${footerHtml}</tfoot></table></body></html>`;
+      if (await window.footballPos.data.exportPdf(`analytics-details-${dateScopeLabel.replace(/\s+/g, '-')}`, html, { pageSize: 'A5', landscape: false })) {
+        flash('အသေးစိတ် မှတ်တမ်းများ PDF export ပြီးပါပြီ။');
+      }
+    };
 
     return <section className="analytics-page">
       <div className="card analytics-header-card">
@@ -2402,9 +2486,35 @@ export function App() {
             <p className="eyebrow">OVERALL ANALYTICS · {effectiveAnalyticsView === 'dai' ? 'ဒိုင် VIEW' : 'PLAYER VIEW'}</p>
             <h2>Channel အားလုံး စုစုပေါင်း စာရင်းချုပ်</h2>
           </div>
-          <div className="analytics-view-toggle" role="group" aria-label="Analytics view mode">
-            <button type="button" className={effectiveAnalyticsView === 'dai' ? 'selected' : ''} onClick={() => setAnalyticsView('dai')}>ဒိုင် View</button>
-            <button type="button" className={effectiveAnalyticsView === 'player' ? 'selected' : ''} onClick={() => setAnalyticsView('player')}>Player View</button>
+          <div className="analytics-head-controls">
+            <div className="analytics-multiplier-box">
+              <label>
+                <span>Net Multiplier (×)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={analyticsMultiplier}
+                  onChange={e => setAnalyticsMultiplier(e.target.value)}
+                  placeholder="1"
+                />
+              </label>
+              <div className="analytics-multiplier-presets">
+                {['1', '0.95', '0.9', '0.5'].map(preset => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`stake-chip ${analyticsMultiplier === preset ? 'active-chip' : ''}`}
+                    onClick={() => setAnalyticsMultiplier(preset)}
+                  >
+                    ×{preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="analytics-view-toggle" role="group" aria-label="Analytics view mode">
+              <button type="button" className={effectiveAnalyticsView === 'dai' ? 'selected' : ''} onClick={() => setAnalyticsView('dai')}>ဒိုင် View</button>
+              <button type="button" className={effectiveAnalyticsView === 'player' ? 'selected' : ''} onClick={() => setAnalyticsView('player')}>Player View</button>
+            </div>
           </div>
         </div>
 
@@ -2511,54 +2621,45 @@ export function App() {
 
       <div className="card">
         <div className="analytics-section-head">
-          <h2>Channel အလိုက် နှိုင်းယှဉ်ချက်</h2>
-          <span className="muted">Channel တစ်ခုချင်းစီ၏ သက်ဆိုင်ရာ commission rule အတိုင်း တွက်ချက်ထားသည်</span>
+          <div>
+            <h2>Channel အလိုက် နှိုင်းယှဉ်ချက်</h2>
+            <span className="muted">Net TOTAL = (WIN - LOSE) × {effectiveMultiplier}</span>
+          </div>
+          <button type="button" className="compact-export-btn" disabled={channelRows.length === 0} onClick={() => void exportAnalyticsChannelsPdf()}>PDF ထုတ်</button>
         </div>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Channel / ဒိုင်</th>
-                <th>Rule Mode</th>
-                <th>Records</th>
-                <th>ထိုးငွေ</th>
                 <th>WIN (Gross)</th>
                 <th>LOSE (Gross)</th>
-                <th>Com / Adj</th>
-                <th>Net TOTAL</th>
+                <th>Net TOTAL (×{effectiveMultiplier})</th>
               </tr>
             </thead>
             <tbody>
               {channelRows.length === 0 ? (
-                <tr><td colSpan={8} className="empty">Channel ရွေးချယ်ထားခြင်းမရှိပါ</td></tr>
-              ) : channelRows.map(({ channel, settings, items, totals: t, settledCount: sc, pendingCount: pc }) => (
-                <tr key={channel.id}>
-                  <td><b>{channel.name}</b></td>
-                  <td><small style={{ marginTop: 0 }}>{settings.mode === 'direct' ? `Direct (${settings.playerWinDeduction}% / ${settings.playerLossRebate}%)` : `Summary (${settings.winTaxRate}% / ${settings.turnoverCommissionRate}%)`}</small></td>
-                  <td>{items.length} ခု <small style={{ marginTop: 0 }}>({sc} ပြီး{pc ? ` · ${pc} Pending` : ''})</small></td>
-                  <td>{money(t.betAmount)}</td>
-                  <td className="win">{t.grossWin ? `+${money(t.grossWin)}` : '0'}</td>
-                  <td className="loss">{t.grossLoss ? `-${money(t.grossLoss)}` : '0'}</td>
-                  <td className={t.winCom + t.loseCom + t.commissionEffect >= 0 ? 'win' : 'loss'}>
-                    {signedFmt(t.winCom + t.loseCom + t.commissionEffect)}
-                  </td>
-                  <td className={t.total > 0 ? 'win' : t.total < 0 ? 'loss' : ''}><b>{signedFmt(t.total)}</b></td>
-                </tr>
-              ))}
+                <tr><td colSpan={4} className="empty">Channel ရွေးချယ်ထားခြင်းမရှိပါ</td></tr>
+              ) : channelRows.map(({ channel, totals: t }) => {
+                const netVal = calcMultiplierNet(t.grossWin, Math.abs(t.grossLoss));
+                return (
+                  <tr key={channel.id}>
+                    <td><b>{channel.name}</b></td>
+                    <td className="win">{t.grossWin ? `+${money(t.grossWin)}` : '0'}</td>
+                    <td className="loss">{t.grossLoss ? `-${money(t.grossLoss)}` : '0'}</td>
+                    <td className={netVal > 0 ? 'win' : netVal < 0 ? 'loss' : ''}><b>{signedFmt(netVal)}</b></td>
+                  </tr>
+                );
+              })}
             </tbody>
             {channelRows.length > 0 && (
               <tfoot>
                 <tr className="table-total-row">
-                  <td colSpan={2}>TOTAL ({channelRows.length} Channels)</td>
-                  <td>{filteredSettlements.length} ခု</td>
-                  <td>{money(overallTotals.betAmount)}</td>
+                  <td>TOTAL ({channelRows.length} Channels)</td>
                   <td className="win">+{money(overallTotals.grossWin)}</td>
                   <td className="loss">-{money(overallTotals.grossLoss)}</td>
-                  <td className={overallTotals.winCom + overallTotals.loseCom + overallTotals.commissionEffect >= 0 ? 'win' : 'loss'}>
-                    {signedFmt(overallTotals.winCom + overallTotals.loseCom + overallTotals.commissionEffect)}
-                  </td>
-                  <td className={overallTotals.total > 0 ? 'win' : overallTotals.total < 0 ? 'loss' : ''}>
-                    <b>{signedFmt(overallTotals.total)}</b>
+                  <td className={channelOverallNet > 0 ? 'win' : channelOverallNet < 0 ? 'loss' : ''}>
+                    <b>{signedFmt(channelOverallNet)}</b>
                   </td>
                 </tr>
               </tfoot>
@@ -2570,7 +2671,7 @@ export function App() {
       <div className="card">
         <div className="analytics-section-head">
           <h2>Match အလိုက် စာရင်းချုပ် & Side Exposure ({matchRows.length} ပွဲ)</h2>
-          <span className="muted">Match Row ကို နှိပ်၍ ထိုပွဲတစ်ပွဲတည်း၏ Channel အလိုက် အခြေအနေကို Filter ကြည့်နိုင်သည်</span>
+          <span className="muted">Match Row ကို နှိပ်၍ 4 ဖက်လောင်းငွေ အသေးစိတ် ကြည့်/Copy လုပ်နိုင်ပြီး Filter ခလုတ်ဖြင့် စစ်ထုတ်နိုင်သည်</span>
         </div>
         <div className="table-wrap">
           <table>
@@ -2592,7 +2693,7 @@ export function App() {
               {matchRows.length === 0 ? (
                 <tr><td colSpan={10} className="empty">ရွေးထားသော filter အတွက် match မှတ်တမ်းမရှိပါ</td></tr>
               ) : matchRows.map(row => (
-                <tr key={row.key} className={effectiveMatchKey === row.key ? 'analytics-selected-row' : undefined}>
+                <tr key={row.key} className={`analytics-clickable-row ${effectiveMatchKey === row.key ? 'analytics-selected-row' : ''}`} onClick={() => { setAnalyticsCopied(false); setAnalyticsDetailMatchKey(row.key); }}>
                   <td>{analyticsDateMode !== 'day' ? `${row.date} ` : ''}{row.time}</td>
                   <td>
                     <b>{row.home}</b> vs <b>{row.away}</b>
@@ -2625,9 +2726,9 @@ export function App() {
                   </td>
                   <td>
                     {effectiveMatchKey === row.key ? (
-                      <button type="button" className="table-action delete" onClick={() => setAnalyticsMatchKey('all')}>✕ ဖြုတ်</button>
+                      <button type="button" className="table-action delete" onClick={e => { e.stopPropagation(); setAnalyticsMatchKey('all'); }}>✕ ဖြုတ်</button>
                     ) : (
-                      <button type="button" className="table-action" onClick={() => setAnalyticsMatchKey(row.key)}>Filter</button>
+                      <button type="button" className="table-action" onClick={e => { e.stopPropagation(); setAnalyticsMatchKey(row.key); }}>Filter</button>
                     )}
                   </td>
                 </tr>
@@ -2640,61 +2741,76 @@ export function App() {
       <div className="card">
         <div className="analytics-section-head">
           <h2>အသေးစိတ် မှတ်တမ်းများ ({detailRows.length})</h2>
-          <input
-            type="text"
-            className="table-search-input"
-            placeholder="🔍 မှတ်ချက် / Channel / အသင်း ရှာရန်..."
-            value={analyticsDetailSearch}
-            onChange={e => setAnalyticsDetailSearch(e.target.value)}
-          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              className="table-search-input"
+              placeholder="🔍 မှတ်ချက် / Channel / အသင်း ရှာရန်..."
+              value={analyticsDetailSearch}
+              onChange={e => setAnalyticsDetailSearch(e.target.value)}
+            />
+            <button type="button" className="compact-export-btn" disabled={detailGroups.length === 0} onClick={() => void exportAnalyticsDetailsPdf()}>PDF ထုတ်</button>
+          </div>
         </div>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>No.</th>
-                <th>Channel</th>
-                <th>မှတ်ချက်</th>
-                <th>Match / Rule</th>
+                <th>Group</th>
+                <th>Bet</th>
+                <th>Rule</th>
                 <th>ထိုးငွေ</th>
-                <th>Result</th>
                 <th>WIN</th>
                 <th>LOSE</th>
-                <th>Com</th>
-                <th>Final</th>
-                <th>Status</th>
+                <th>Net (×{effectiveMultiplier})</th>
               </tr>
             </thead>
             <tbody>
-              {detailRows.length === 0 ? (
-                <tr><td colSpan={11} className="empty">မှတ်တမ်းမရှိပါ</td></tr>
-              ) : detailRows.map((s, idx) => {
-                const chSettings = getChannelSettings(store, s.bet.bookmaker);
-                const res = viewResult(s, chSettings, effectiveAnalyticsView);
+              {detailGroups.length === 0 ? (
+                <tr><td colSpan={7} className="empty">မှတ်တမ်းမရှိပါ</td></tr>
+              ) : detailGroups.map((group, groupIdx) => {
+                const chSettings = getChannelSettings(store, group.channelId);
                 return (
-                  <tr key={s.bet.id}>
-                    <td>{idx + 1}</td>
-                    <td><span className="analytics-channel-tag">{channelName(store, s.bet.bookmaker)}</span></td>
-                    <td>{s.bet.note || '—'}</td>
-                    <td>
-                      <b>{s.match.home}</b> vs <b>{s.match.away}</b>
-                      <small>{selectionLabel(s)} · {usedRuleLabel(s)}</small>
-                    </td>
-                    <td>{money(s.bet.amount)}</td>
-                    <td>{s.match.postponed ? 'P:P' : s.match.homeScore === null ? '—' : `${s.match.homeScore}:${s.match.awayScore}`}</td>
-                    <td className="win">{res.gross > 0 ? money(res.gross) : ''}</td>
-                    <td className="loss">{res.gross < 0 ? `-${money(res.gross)}` : ''}</td>
-                    <td className={res.adjustment > 0 ? 'win' : res.adjustment < 0 ? 'loss' : ''}>
-                      {res.adjustment ? signedFmt(res.adjustment) : ''}
-                    </td>
-                    <td className={res.final > 0 ? 'win' : res.final < 0 ? 'loss' : ''}>
-                      {res.final ? signedFmt(res.final) : '—'}
-                    </td>
-                    <td>{s.label === 'Pending' ? 'Pending' : s.band.outcome === 'refund' ? 'Refund' : res.finalLabel}</td>
-                  </tr>
+                  <Fragment key={group.channelId}>
+                    {group.rows.map((s, rowIdx) => {
+                      const res = viewResult(s, chSettings, effectiveAnalyticsView);
+                      const isGroupStart = groupIdx > 0 && rowIdx === 0;
+                      return (
+                        <tr key={s.bet.id} className={isGroupStart ? 'analytics-group-start' : undefined}>
+                          <td><span className="analytics-channel-tag">{channelName(store, s.bet.bookmaker)}</span></td>
+                          <td><b>{analyticsBetLabel(s)}</b></td>
+                          <td>{marketLabel(s.rule)} {s.rule.code}</td>
+                          <td>{money(s.bet.amount)}</td>
+                          <td className="win">{res.gross > 0 ? money(res.gross) : ''}</td>
+                          <td className="loss">{res.gross < 0 ? `-${money(res.gross)}` : ''}</td>
+                          <td></td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="analytics-group-total-row">
+                      <td colSpan={3}>
+                        <b>{channelName(store, group.channelId)} — TOTAL</b> <small style={{ display: 'inline', marginLeft: '6px' }}>({group.rows.length} ခု)</small>
+                      </td>
+                      <td><b>{money(group.totalStake)}</b></td>
+                      <td className="win">{group.totalWin ? `+${money(group.totalWin)}` : '0'}</td>
+                      <td className="loss">{group.totalLose ? `-${money(group.totalLose)}` : '0'}</td>
+                      <td className={group.net > 0 ? 'win' : group.net < 0 ? 'loss' : ''}><b>{signedFmt(group.net)}</b></td>
+                    </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
+            {detailGroups.length > 0 && (
+              <tfoot>
+                <tr className="table-total-row">
+                  <td colSpan={3}>GRAND TOTAL ({detailRows.length} ခု)</td>
+                  <td><b>{money(detailGrandStake)}</b></td>
+                  <td className="win">+{money(detailGrandWin)}</td>
+                  <td className="loss">-{money(detailGrandLose)}</td>
+                  <td className={detailGrandNet > 0 ? 'win' : detailGrandNet < 0 ? 'loss' : ''}><b>{signedFmt(detailGrandNet)}</b></td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>
@@ -2844,7 +2960,59 @@ export function App() {
       </div>)}</div>}
     </article>}
   </section>}
-  </div>{cloneModalOpen && <div className="confirm-overlay" role="dialog" aria-modal="true"><div className="confirm-modal clone-modal">
+  </div>{page === 'analytics' && analyticsData && analyticsDetailMatchKey && (() => {
+    const detailRow = analyticsData.matchRows.find(r => r.key === analyticsDetailMatchKey);
+    if (!detailRow) return null;
+    const copyLines = [
+      `${detailRow.home} ${detailRow.bdHomeStake}`,
+      `${detailRow.away} ${detailRow.bdAwayStake}`,
+      `${detailRow.home} G+ ${detailRow.ouUpStake}`,
+      `${detailRow.home} G- ${detailRow.ouDownStake}`,
+    ];
+    const copyText = copyLines.join('\n');
+    const copySummary = async () => {
+      try {
+        await navigator.clipboard.writeText(copyText);
+        setAnalyticsCopied(true);
+        flash('Match 4 ဖက်လောင်းငွေ စာသားကို Copy ကူးပြီးပါပြီ။');
+      } catch {
+        flash('Clipboard သို့ Copy ကူးမရပါ။');
+      }
+    };
+    return <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={() => setAnalyticsDetailMatchKey(null)}><div className="confirm-modal match-exposure-modal" onClick={e => e.stopPropagation()}>
+      <div className="match-exposure-head">
+        <div>
+          <p className="eyebrow">MATCH SIDE EXPOSURE</p>
+          <h3>{detailRow.home} vs {detailRow.away}</h3>
+          <small>{detailRow.date} · {detailRow.time} · Result: <b>{detailRow.resultText}</b></small>
+        </div>
+      </div>
+      <div className="match-exposure-grid">
+        <div className="exposure-stat"><span>{detailRow.home} (BD)</span><b>{money(detailRow.bdHomeStake)} Ks</b></div>
+        <div className="exposure-stat"><span>{detailRow.away} (BD)</span><b>{money(detailRow.bdAwayStake)} Ks</b></div>
+        <div className="exposure-stat"><span>{detailRow.home} G+ (Up)</span><b>{money(detailRow.ouUpStake)} Ks</b></div>
+        <div className="exposure-stat"><span>{detailRow.home} G- (Down)</span><b>{money(detailRow.ouDownStake)} Ks</b></div>
+      </div>
+      <div className="exposure-copy-box">
+        <div className="exposure-copy-head">
+          <span>Copyable Format</span>
+          <button type="button" className="copy-icon-btn" title="Copy to clipboard" onClick={() => void copySummary()}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>{analyticsCopied ? 'Copied ✓' : 'Copy'}</span>
+          </button>
+        </div>
+        <pre>{copyText}</pre>
+      </div>
+      <div className="exposure-modal-actions">
+        <button type="button" className="secondary" onClick={() => setAnalyticsDetailMatchKey(null)}>ပိတ်မည်</button>
+        <button type="button" onClick={() => void copySummary()}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: '-2px', marginRight: '6px' }} aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          {analyticsCopied ? 'Copied ✓' : 'Copy All'}
+        </button>
+      </div>
+    </div></div>;
+  })()}
+  {cloneModalOpen && <div className="confirm-overlay" role="dialog" aria-modal="true"><div className="confirm-modal clone-modal">
     <h3>Match များကို အခြား Channel များသို့ ကူးမည်</h3>
     <p>မူရင်း: <b>{activeChannel?.name ?? activeBookmaker}</b> ({activeDate}) · Match <b>{dayMatches.length}</b> ပွဲ (API ချိတ်ပြီး <b>{dayMatches.filter(m => m.apiFixtureId).length}</b> ပွဲ)</p>
     <div className="viber-channel-selector" style={{ margin: '10px 0' }}>

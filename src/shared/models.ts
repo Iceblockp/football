@@ -146,8 +146,12 @@ export interface TransferPackageCore {
   data: { teams: TransferTeam[]; matches: TransferMatch[]; bets: TransferBet[] };
 }
 export interface TransferPackage extends TransferPackageCore { checksum: string }
+export interface PdfExportOptions {
+  landscape?: boolean;
+  pageSize?: 'A4' | 'A5';
+}
 export interface DesktopApi {
-  data: { load: () => Promise<Store>; save: (store: Store) => Promise<void>; backup: (store: Store) => Promise<string>; exportCsv: (rows: string[][]) => Promise<boolean>; exportPdf: (title: string, html: string) => Promise<boolean>; exportPdfAuto: (title: string, html: string) => Promise<string> };
+  data: { load: () => Promise<Store>; save: (store: Store) => Promise<void>; backup: (store: Store) => Promise<string>; exportCsv: (rows: string[][]) => Promise<boolean>; exportPdf: (title: string, html: string, options?: PdfExportOptions) => Promise<boolean>; exportPdfAuto: (title: string, html: string) => Promise<string> };
   transfer: { export: (payload: TransferPackageCore) => Promise<boolean>; import: () => Promise<TransferPackage | null> };
   apiFootball: {
     hasKey: () => Promise<boolean>;

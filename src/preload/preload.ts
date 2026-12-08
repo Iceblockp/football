@@ -7,7 +7,7 @@ const api: DesktopApi = {
     save: (store) => ipcRenderer.invoke('data:save', store),
     backup: (store) => ipcRenderer.invoke('data:backup', store),
     exportCsv: (rows) => ipcRenderer.invoke('report:csv', rows),
-    exportPdf: (title, html) => ipcRenderer.invoke('report:pdf', title, html),
+    exportPdf: (title, html, options) => ipcRenderer.invoke('report:pdf', title, html, options),
     exportPdfAuto: (title, html) => ipcRenderer.invoke('report:pdf:auto', title, html),
   },
   transfer: {
