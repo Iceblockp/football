@@ -393,6 +393,7 @@ export function App() {
   const [analyticsDetailMatchKey, setAnalyticsDetailMatchKey] = useState<string | null>(null);
   const [analyticsCopied, setAnalyticsCopied] = useState(false);
   const [analyticsMultiplier, setAnalyticsMultiplier] = useState<string>('1');
+  const [analyticsMatchView, setAnalyticsMatchView] = useState<'summary' | 'exposure'>('summary');
   const [settingsTab, setSettingsTab] = useState<'general' | 'report' | 'matches' | 'voice' | 'automation'>('general');
   const [activeBookmaker, setActiveBookmaker] = useState<Bookmaker>('viber');
   const [transferDestination, setTransferDestination] = useState<Bookmaker>('messenger');
@@ -2479,6 +2480,31 @@ export function App() {
       }
     };
 
+    const exposureLinesForMatch = (row: (typeof matchRows)[number]) => {
+      const bdDiff = Math.abs(row.bdHomeStake - row.bdAwayStake);
+      const ouDiff = Math.abs(row.ouUpStake - row.ouDownStake);
+      return [
+        { label: row.home, amount: row.bdHomeStake, diff: row.bdHomeStake > row.bdAwayStake && bdDiff > 0 ? bdDiff : 0 },
+        { label: row.away, amount: row.bdAwayStake, diff: row.bdAwayStake > row.bdHomeStake && bdDiff > 0 ? bdDiff : 0 },
+        { label: `${row.home} G+`, amount: row.ouUpStake, diff: row.ouUpStake > row.ouDownStake && ouDiff > 0 ? ouDiff : 0 },
+        { label: `${row.home} G-`, amount: row.ouDownStake, diff: row.ouDownStake > row.ouUpStake && ouDiff > 0 ? ouDiff : 0 },
+      ];
+    };
+
+    const exportAnalyticsMatchExposurePdf = async () => {
+      if (!matchRows.length) return flash('PDF ထုတ်ရန် Match မှတ်တမ်းမရှိပါ။');
+      const bodyHtml = matchRows.map((row, matchIdx) =>
+        exposureLinesForMatch(row).map((line, lineIdx) => {
+          const isGroupStart = matchIdx > 0 && lineIdx === 0;
+          return `<tr${isGroupStart ? ' class="group-start"' : ''}><td><b>${escapeHtml(line.label)}</b></td><td class="num">${money(line.amount)}</td><td class="num positive">${line.diff > 0 ? `(+${money(line.diff)})` : ''}</td></tr>`;
+        }).join('')
+      ).join('');
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pdfBaseStyle}</style></head><body><h1>Match Side Exposure</h1><p class="sub">${escapeHtml(scopeSubtitle)}</p><table><thead><tr><th>Bet / အသင်း</th><th class="num">ထိုးငွေ</th><th class="num">ပိုငွေ (+)</th></tr></thead><tbody>${bodyHtml}</tbody></table></body></html>`;
+      if (await window.footballPos.data.exportPdf(`analytics-exposure-${dateScopeLabel.replace(/\s+/g, '-')}`, html, { pageSize: 'A5', landscape: false })) {
+        flash('Match Side Exposure PDF export ပြီးပါပြီ။');
+      }
+    };
+
     return <section className="analytics-page">
       <div className="card analytics-header-card">
         <div className="analytics-head">
@@ -2670,71 +2696,120 @@ export function App() {
 
       <div className="card">
         <div className="analytics-section-head">
-          <h2>Match အလိုက် စာရင်းချုပ် & Side Exposure ({matchRows.length} ပွဲ)</h2>
-          <span className="muted">Match Row ကို နှိပ်၍ 4 ဖက်လောင်းငွေ အသေးစိတ် ကြည့်/Copy လုပ်နိုင်ပြီး Filter ခလုတ်ဖြင့် စစ်ထုတ်နိုင်သည်</span>
+          <div>
+            <h2>Match အလိုက် စာရင်းချုပ် & Side Exposure ({matchRows.length} ပွဲ)</h2>
+            <span className="muted">
+              {analyticsMatchView === 'summary'
+                ? 'Match Row ကို နှိပ်၍ 4 ဖက်လောင်းငွေ အသေးစိတ် ကြည့်/Copy လုပ်နိုင်ပြီး Filter ခလုတ်ဖြင့် စစ်ထုတ်နိုင်သည်'
+                : 'Match တစ်ပွဲချင်းစီ၏ 4 ဖက်လောင်းငွေနှင့် ဘက်တစ်ဖက်ပိုနေသော ငွေပမာဏ (+)'}
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="analytics-view-toggle" role="group" aria-label="Match table view">
+              <button type="button" className={analyticsMatchView === 'summary' ? 'selected' : ''} onClick={() => setAnalyticsMatchView('summary')}>စာရင်းချုပ်</button>
+              <button type="button" className={analyticsMatchView === 'exposure' ? 'selected' : ''} onClick={() => setAnalyticsMatchView('exposure')}>4 ဖက် Exposure</button>
+            </div>
+            {analyticsMatchView === 'exposure' && (
+              <button type="button" className="compact-export-btn" disabled={matchRows.length === 0} onClick={() => void exportAnalyticsMatchExposurePdf()}>PDF ထုတ်</button>
+            )}
+          </div>
         </div>
         <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Match</th>
-                <th>Result</th>
-                <th>Records</th>
-                <th>ထိုးငွေ</th>
-                <th>BD (ဘယ် / ညာ)</th>
-                <th>O/U (Up / Down)</th>
-                <th>WIN / LOSE</th>
-                <th>Net TOTAL</th>
-                <th>Filter</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matchRows.length === 0 ? (
-                <tr><td colSpan={10} className="empty">ရွေးထားသော filter အတွက် match မှတ်တမ်းမရှိပါ</td></tr>
-              ) : matchRows.map(row => (
-                <tr key={row.key} className={`analytics-clickable-row ${effectiveMatchKey === row.key ? 'analytics-selected-row' : ''}`} onClick={() => { setAnalyticsCopied(false); setAnalyticsDetailMatchKey(row.key); }}>
-                  <td>{analyticsDateMode !== 'day' ? `${row.date} ` : ''}{row.time}</td>
-                  <td>
-                    <b>{row.home}</b> vs <b>{row.away}</b>
-                    <div className="analytics-match-channels">
-                      {[...row.channels].map(chId => (
-                        <span key={chId} className="analytics-channel-tag">{channelName(store, chId)}</span>
-                      ))}
-                    </div>
-                  </td>
-                  <td>{row.resultText}</td>
-                  <td>{row.settlements.length} ခု</td>
-                  <td><b>{money(row.totals.betAmount)}</b></td>
-                  <td>
-                    <small style={{ marginTop: 0 }}>
-                      {row.bdHomeStake || row.bdAwayStake ? `${money(row.bdHomeStake)} / ${money(row.bdAwayStake)}` : '—'}
-                    </small>
-                  </td>
-                  <td>
-                    <small style={{ marginTop: 0 }}>
-                      {row.ouUpStake || row.ouDownStake ? `${money(row.ouUpStake)} / ${money(row.ouDownStake)}` : '—'}
-                    </small>
-                  </td>
-                  <td>
-                    <span className="win">+{money(row.totals.grossWin)}</span>
-                    {' / '}
-                    <span className="loss">-{money(row.totals.grossLoss)}</span>
-                  </td>
-                  <td className={row.totals.total > 0 ? 'win' : row.totals.total < 0 ? 'loss' : ''}>
-                    <b>{signedFmt(row.totals.total)}</b>
-                  </td>
-                  <td>
-                    {effectiveMatchKey === row.key ? (
-                      <button type="button" className="table-action delete" onClick={e => { e.stopPropagation(); setAnalyticsMatchKey('all'); }}>✕ ဖြုတ်</button>
-                    ) : (
-                      <button type="button" className="table-action" onClick={e => { e.stopPropagation(); setAnalyticsMatchKey(row.key); }}>Filter</button>
-                    )}
-                  </td>
+          {analyticsMatchView === 'summary' ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Match</th>
+                  <th>Result</th>
+                  <th>Records</th>
+                  <th>ထိုးငွေ</th>
+                  <th>BD (ဘယ် / ညာ)</th>
+                  <th>O/U (Up / Down)</th>
+                  <th>WIN / LOSE</th>
+                  <th>Net TOTAL</th>
+                  <th>Filter</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {matchRows.length === 0 ? (
+                  <tr><td colSpan={10} className="empty">ရွေးထားသော filter အတွက် match မှတ်တမ်းမရှိပါ</td></tr>
+                ) : matchRows.map(row => (
+                  <tr key={row.key} className={`analytics-clickable-row ${effectiveMatchKey === row.key ? 'analytics-selected-row' : ''}`} onClick={() => { setAnalyticsCopied(false); setAnalyticsDetailMatchKey(row.key); }}>
+                    <td>{analyticsDateMode !== 'day' ? `${row.date} ` : ''}{row.time}</td>
+                    <td>
+                      <b>{row.home}</b> vs <b>{row.away}</b>
+                      <div className="analytics-match-channels">
+                        {[...row.channels].map(chId => (
+                          <span key={chId} className="analytics-channel-tag">{channelName(store, chId)}</span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>{row.resultText}</td>
+                    <td>{row.settlements.length} ခု</td>
+                    <td><b>{money(row.totals.betAmount)}</b></td>
+                    <td>
+                      <small style={{ marginTop: 0 }}>
+                        {row.bdHomeStake || row.bdAwayStake ? `${money(row.bdHomeStake)} / ${money(row.bdAwayStake)}` : '—'}
+                      </small>
+                    </td>
+                    <td>
+                      <small style={{ marginTop: 0 }}>
+                        {row.ouUpStake || row.ouDownStake ? `${money(row.ouUpStake)} / ${money(row.ouDownStake)}` : '—'}
+                      </small>
+                    </td>
+                    <td>
+                      <span className="win">+{money(row.totals.grossWin)}</span>
+                      {' / '}
+                      <span className="loss">-{money(row.totals.grossLoss)}</span>
+                    </td>
+                    <td className={row.totals.total > 0 ? 'win' : row.totals.total < 0 ? 'loss' : ''}>
+                      <b>{signedFmt(row.totals.total)}</b>
+                    </td>
+                    <td>
+                      {effectiveMatchKey === row.key ? (
+                        <button type="button" className="table-action delete" onClick={e => { e.stopPropagation(); setAnalyticsMatchKey('all'); }}>✕ ဖြုတ်</button>
+                      ) : (
+                        <button type="button" className="table-action" onClick={e => { e.stopPropagation(); setAnalyticsMatchKey(row.key); }}>Filter</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Bet / အသင်း</th>
+                  <th>ထိုးငွေ</th>
+                  <th>ပိုငွေ (+)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matchRows.length === 0 ? (
+                  <tr><td colSpan={3} className="empty">ရွေးထားသော filter အတွက် match မှတ်တမ်းမရှိပါ</td></tr>
+                ) : matchRows.map((row, matchIdx) => (
+                  <Fragment key={row.key}>
+                    {exposureLinesForMatch(row).map((line, lineIdx) => {
+                      const isGroupStart = matchIdx > 0 && lineIdx === 0;
+                      return (
+                        <tr
+                          key={`${row.key}-${lineIdx}`}
+                          className={`analytics-clickable-row ${isGroupStart ? 'analytics-group-start' : ''} ${effectiveMatchKey === row.key ? 'analytics-selected-row' : ''}`}
+                          onClick={() => { setAnalyticsCopied(false); setAnalyticsDetailMatchKey(row.key); }}
+                        >
+                          <td><b>{line.label}</b></td>
+                          <td>{money(line.amount)}</td>
+                          <td className="win">{line.diff > 0 ? <b>(+{money(line.diff)})</b> : ''}</td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 
