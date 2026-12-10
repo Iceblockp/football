@@ -53,6 +53,8 @@ export interface Rule {
   status?: 'active' | 'closed'; effectiveAt?: string; closedAt?: string;
   /** Default placeholder rule while the bookmaker's actual odds are unavailable. */
   provisional?: boolean;
+  /** True when user explicitly confirmed custom bands for an unrecognized rule code. */
+  customConfirmed?: boolean;
 }
 export interface Match {
   id: string; date: string; bookmaker: Bookmaker; time: string; home: string; away: string;
@@ -81,6 +83,12 @@ export interface Bet {
   /** Immutable rule used at acceptance time, so later odds changes cannot rewrite history. */
   ruleSnapshot?: Rule; placedAt?: string; lateEntry?: boolean; lateReason?: string;
 }
+export interface CustomRuleAlias {
+  line: number;
+  below: Band;
+  equal: Band;
+  above: Band;
+}
 export interface Store {
   teams: Team[];
   matches: Match[];
@@ -88,6 +96,7 @@ export interface Store {
   settings: {
     view: ViewMode;
     theme: AppearanceTheme;
+    customRuleAliases?: Record<string, CustomRuleAlias>;
     voiceConfirmation: {
       enabled: boolean;
       rate: number;

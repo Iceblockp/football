@@ -340,6 +340,51 @@ main>.card{min-height:0;overflow:auto}
 :root[data-theme="dark"] .license-device-inline code{color:#7ee0a0}
 :root[data-theme="dark"] .license-error-box{background:#311818;border-color:#6e2c2c;color:#f7a4a4}
 :root[data-theme="dark"] .license-active-pill{background:#1d3b27;color:#8ae6aa}
+.onboarding-guide{margin-bottom:14px;border:1px solid #c9dec2;background:#f7fbf4}
+.onboarding-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.onboarding-head h3{margin:2px 0 0;font-size:17px}
+.onboarding-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.onboarding-step{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:10px;background:#fff;border:1px solid #dce6d7}
+.onboarding-step.done{border-color:#93c59f;background:#eff8f1}
+.onboarding-step small{color:#5c6b5d;font-size:12px;line-height:1.4;flex:1}
+.onboarding-step button{align-self:flex-start;margin:0;padding:6px 10px;font-size:12px}
+.daily-ops-bar{margin-bottom:14px;padding:14px 18px}
+.daily-ops-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.daily-ops-actions{display:flex;gap:8px;flex-wrap:wrap}
+.daily-ops-actions button{margin:0}
+.channel-sync-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid #e6ede2}
+.channel-sync-strip small{font-size:11px;font-weight:700;color:#5c6b5d;text-transform:uppercase;letter-spacing:.04em}
+.channel-sync-pill{display:inline-flex;align-items:center;gap:6px;margin:0;padding:5px 10px;border-radius:999px;background:#f4f7f2;border:1px solid #d7e2d1;color:#27382b;font-size:12px;cursor:pointer}
+.channel-sync-pill span{color:#5c6b5d;font-size:11px}
+.channel-sync-pill.synced{border-color:#a5d4b1;background:#eef8f0}
+.channel-sync-pill.active{border-color:#1b5e36;background:#1b5e36;color:#fff}
+.channel-sync-pill.active span{color:#d9f2e1}
+.bulk-modal{width:min(760px,96vw);max-height:88vh;overflow-y:auto;text-align:left}
+.quick-team-modal{width:min(440px,94vw);text-align:left}
+.quick-team-modal-form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.match-api-pill{display:inline-flex;flex-direction:column;gap:2px;margin-top:5px;padding:5px 9px;border-radius:7px;background:#f3f7f0;border:1px solid #d5e4cf;font-size:11px;color:#334f39}
+.match-api-pill[data-final="true"]{background:#ebf7ee;border-color:#a8d6b4;color:#137645}
+.match-card-actions{flex-wrap:wrap;justify-content:flex-end;row-gap:7px;max-width:560px}
+.match-action-row{flex-wrap:wrap;justify-content:flex-end}
+.match-action-sep{color:#c0ccc0;font-size:12px;padding:0 2px}
+:root[data-theme="dark"] .onboarding-guide{background:#18241c;border-color:#2e4736}
+:root[data-theme="dark"] .onboarding-step{background:#1f2a22;border-color:#2e3d33}
+:root[data-theme="dark"] .onboarding-step.done{background:#1b3323;border-color:#3a6b48}
+:root[data-theme="dark"] .onboarding-step small,
+:root[data-theme="dark"] .channel-sync-strip small{color:#9ab09f}
+:root[data-theme="dark"] .channel-sync-strip{border-top-color:#2b3830}
+:root[data-theme="dark"] .channel-sync-pill{background:#1c251f;border-color:#2f3f34;color:#e3ece5}
+:root[data-theme="dark"] .channel-sync-pill span{color:#9ab09f}
+:root[data-theme="dark"] .channel-sync-pill.synced{background:#1a2e20;border-color:#365e41}
+:root[data-theme="dark"] .channel-sync-pill.active{background:#247344;border-color:#2e8b53;color:#fff}
+:root[data-theme="dark"] .match-api-pill{background:#1a241d;border-color:#2e3d33;color:#bfd4c4}
+:root[data-theme="dark"] .match-api-pill[data-final="true"]{background:#173020;border-color:#2e633e;color:#84e1a3}
+.rule-unknown-alert{display:flex;flex-direction:column;gap:8px;margin:8px 0;padding:10px 12px;border-radius:8px;background:#fff6e5;border:1px solid #e7be6a;color:#7a4b0b;font-size:12px}
+.rule-unknown-alert.confirmed{background:#eef8f0;border-color:#98cba5;color:#1b5e36}
+.rule-unknown-alert small{display:block;font-size:11px;line-height:1.4;opacity:.92}
+.rule-unknown-alert button{margin:0;padding:5px 10px;font-size:11px}
+:root[data-theme="dark"] .rule-unknown-alert{background:#2d2412;border-color:#6b5221;color:#f5cf87}
+:root[data-theme="dark"] .rule-unknown-alert.confirmed{background:#193221;border-color:#356945;color:#8ae6aa}
 
 
 

@@ -58,13 +58,44 @@ const band = (outcome: Outcome, rate: number): Band => ({
   rate: outcome === 'refund' ? 0 : Math.max(0, Math.min(100, Number(rate) || 0)),
 });
 
+export interface ParsedOdds {
+  line: number;
+  below: Band;
+  equal: Band;
+  above: Band;
+}
+
 /**
- * Parses a Myanmar football odds code (e.g. "1+80", "+20", "2-60", "D", "2D", "0.5")
- * and returns the corresponding line and below/equal/above bands.
+ * Parses a Myanmar football odds code (e.g. "1+80", "+20", "=-50", "2-60", "D", "2D", "0.5")
+ * and returns the corresponding line and below/equal/above bands, or null if unknown.
  */
-export function parseMyanmarOdds(code: string): { line: number; below: Band; equal: Band; above: Band } | null {
+export function parseMyanmarOdds(
+  code: string,
+  customAliases?: Record<string, ParsedOdds>,
+): ParsedOdds | null {
   const clean = code.trim();
   if (!clean) return null;
+
+  // 0. Level "=" shorthand: "=", "=-50" (0-50), "=+20" (0+20)
+  if (clean === '=') {
+    return {
+      line: 0,
+      below: band('loss', 100),
+      equal: band('refund', 0),
+      above: band('win', 100),
+    };
+  }
+  const eqSignedMatch = clean.match(/^=\s*([+-])\s*(\d+)$/);
+  if (eqSignedMatch) {
+    const isPlus = eqSignedMatch[1] === '+';
+    const rate = parseInt(eqSignedMatch[2], 10);
+    return {
+      line: 0,
+      below: band('loss', 100),
+      equal: band(isPlus ? 'win' : 'loss', rate),
+      above: band('win', 100),
+    };
+  }
 
   // 1. Plus odds: e.g. "1+80", "2+50", "0+10", "+20" (line 0)
   const plusMatch = clean.match(/^(\d+(?:\.\d+)?)?\s*\+\s*(\d+)$/);
@@ -142,6 +173,17 @@ export function parseMyanmarOdds(code: string): { line: number; below: Band; equ
       below: band('loss', 100),
       equal: band('refund', 0),
       above: band('win', 100),
+    };
+  }
+
+  // 7. Saved user custom rule alias (case-insensitive)
+  const alias = customAliases?.[clean.toUpperCase()];
+  if (alias) {
+    return {
+      line: Number(alias.line) || 0,
+      below: band(alias.below.outcome, alias.below.rate),
+      equal: band(alias.equal.outcome, alias.equal.rate),
+      above: band(alias.above.outcome, alias.above.rate),
     };
   }
 
