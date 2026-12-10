@@ -26,6 +26,13 @@ const api: DesktopApi = {
     test: () => ipcRenderer.invoke('api-football:test'),
     fixturesByDate: (date) => ipcRenderer.invoke('api-football:fixtures-date', date),
   },
+  ai: {
+    getConfig: () => ipcRenderer.invoke('ai:get-config'),
+    syncServerConfig: () => ipcRenderer.invoke('ai:sync-server-config'),
+    saveConfig: (input) => ipcRenderer.invoke('ai:save-config', input),
+    test: () => ipcRenderer.invoke('ai:test'),
+    generate: (request) => ipcRenderer.invoke('ai:generate', request),
+  },
   viber: {
     selectGroup: (groupName) => ipcRenderer.invoke('viber:select-group', groupName),
     sendFile: (groupName, filePath) => ipcRenderer.invoke('viber:send-file', groupName, filePath),

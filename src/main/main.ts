@@ -20,6 +20,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import type {
+  AiConfigSource,
+  AiGenerateRequest,
   ApiFixture,
   BookmakerSettings,
   Channel,
@@ -32,6 +34,13 @@ import type {
   TransferPackage,
   TransferPackageCore,
 } from "../shared/models";
+import {
+  generateWithGemini,
+  getAiConfigView,
+  saveAiConfigInput,
+  syncAiConfigFromServer,
+  testGeminiConnection,
+} from "./gemini";
 import {
   activateLicense,
   assertLicensed,
@@ -1426,6 +1435,48 @@ app.whenReady().then(() => {
     return apiFootball(
       `/fixtures?date=${encodeURIComponent(date)}&timezone=Asia%2FYangon`,
     );
+  });
+  ipcMain.handle("ai:get-config", async (e) => {
+    trusted(e);
+    await assertLicensed();
+    return getAiConfigView();
+  });
+  ipcMain.handle("ai:sync-server-config", async (e) => {
+    trusted(e);
+    await assertLicensed();
+    const fixtureCfg = await getFixtureConfig();
+    const licenseKey = await getActiveLicenseKey();
+    return syncAiConfigFromServer(fixtureCfg.effectiveServerUrl, licenseKey);
+  });
+  ipcMain.handle(
+    "ai:save-config",
+    async (
+      e,
+      input: {
+        source: AiConfigSource;
+        customApiKey?: string;
+        customProxyUrl?: string;
+        clearCustomKey?: boolean;
+      },
+    ) => {
+      trusted(e);
+      await assertLicensed();
+      return saveAiConfigInput(input);
+    },
+  );
+  ipcMain.handle("ai:test", async (e) => {
+    trusted(e);
+    await assertLicensed();
+    const fixtureCfg = await getFixtureConfig();
+    const licenseKey = await getActiveLicenseKey();
+    return testGeminiConnection(fixtureCfg.effectiveServerUrl, licenseKey);
+  });
+  ipcMain.handle("ai:generate", async (e, request: AiGenerateRequest) => {
+    trusted(e);
+    await assertLicensed();
+    const fixtureCfg = await getFixtureConfig();
+    const licenseKey = await getActiveLicenseKey();
+    return generateWithGemini(request, fixtureCfg.effectiveServerUrl, licenseKey);
   });
   ipcMain.handle("viber:select-group", async (e, groupName: string) => {
     trusted(e);

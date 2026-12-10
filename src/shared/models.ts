@@ -89,6 +89,65 @@ export interface CustomRuleAlias {
   equal: Band;
   above: Band;
 }
+export interface AiBetHint {
+  heard: string;
+  target: string;
+}
+export type AiReportType = 'rows' | 'summary' | 'exposure';
+export type AiReportGroupBy = 'none' | 'channel' | 'match' | 'note' | 'market';
+export type AiReportDateScope = 'active_day' | 'all_dates' | 'date_range';
+export type AiReportColumnKey =
+  | 'no'
+  | 'date'
+  | 'group'
+  | 'note'
+  | 'match'
+  | 'betSide'
+  | 'rule'
+  | 'result'
+  | 'stake'
+  | 'win'
+  | 'lose'
+  | 'com'
+  | 'net'
+  | 'diff'
+  | 'status'
+  | 'count';
+export interface AiReportColumnSpec {
+  key: AiReportColumnKey;
+  label: string;
+}
+export interface AiReportSpec {
+  title: string;
+  subtitle?: string;
+  reportType: AiReportType;
+  dateScope: AiReportDateScope;
+  dateFrom?: string;
+  dateTo?: string;
+  view: ViewMode;
+  multiplier: number;
+  groupBy: AiReportGroupBy;
+  showSubtotals: boolean;
+  showGrandTotal: boolean;
+  columns: AiReportColumnSpec[];
+  filters: {
+    channelNames?: string[];
+    matchQuery?: string;
+    market?: 'all' | 'body' | 'total';
+    minAmount?: number;
+    maxAmount?: number;
+    noteQuery?: string;
+    resultFilter?: 'all' | 'settled' | 'pending' | 'win_only' | 'lose_only';
+  };
+  sortBy: 'latest' | 'amount_desc' | 'amount_asc' | 'net_desc' | 'net_asc' | 'group';
+}
+export interface SavedAiReportPreset {
+  id: string;
+  name: string;
+  prompt: string;
+  spec: AiReportSpec;
+  createdAt: string;
+}
 export interface Store {
   teams: Team[];
   matches: Match[];
@@ -97,6 +156,8 @@ export interface Store {
     view: ViewMode;
     theme: AppearanceTheme;
     customRuleAliases?: Record<string, CustomRuleAlias>;
+    aiBetHints?: AiBetHint[];
+    aiReportPresets?: SavedAiReportPreset[];
     voiceConfirmation: {
       enabled: boolean;
       rate: number;
@@ -178,6 +239,35 @@ export interface LicenseStatus {
   daysLeft?: number;
   message?: string;
 }
+export type AiConfigSource = 'server' | 'custom';
+export interface AiConfigView {
+  source: AiConfigSource;
+  hasKey: boolean;
+  maskedKey: string;
+  proxyUrl: string;
+  hasServerKey: boolean;
+  serverProxyUrl: string;
+  serverUpdatedAt: string | null;
+  hasCustomKey: boolean;
+  customProxyUrl: string;
+  configured: boolean;
+}
+export interface AiMediaPart {
+  mimeType: string;
+  data: string;
+}
+export interface AiGenerateRequest {
+  systemInstruction?: string;
+  prompt: string;
+  media?: AiMediaPart[];
+  responseSchema?: Record<string, unknown>;
+  temperature?: number;
+  maxOutputTokens?: number;
+}
+export interface AiGenerateResponse {
+  text: string;
+  modelUsed: string;
+}
 export interface DesktopApi {
   license: {
     status: () => Promise<LicenseStatus>;
@@ -192,6 +282,13 @@ export interface DesktopApi {
     saveConfig: (config: { source: FixtureApiSource; serverUrl?: string }) => Promise<FixtureApiConfig>;
     test: () => Promise<{ ok: boolean; message: string }>;
     fixturesByDate: (date: string) => Promise<ApiFixture[]>;
+  };
+  ai: {
+    getConfig: () => Promise<AiConfigView>;
+    syncServerConfig: () => Promise<AiConfigView>;
+    saveConfig: (input: { source: AiConfigSource; customApiKey?: string; customProxyUrl?: string; clearCustomKey?: boolean }) => Promise<AiConfigView>;
+    test: () => Promise<{ ok: boolean; model?: string; message: string }>;
+    generate: (request: AiGenerateRequest) => Promise<AiGenerateResponse>;
   };
   viber: {
     selectGroup: (groupName: string) => Promise<{ ok: boolean; message: string }>;

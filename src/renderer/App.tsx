@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { ApiFixture, Band, Bet, BodyBaseSide, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, CustomRuleAlias, FixtureApiConfig, FixtureApiSource, LicenseStatus, Market, Match, Outcome, Rule, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
+import type { AiConfigSource, AiConfigView, ApiFixture, Band, Bet, BodyBaseSide, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, CustomRuleAlias, FixtureApiConfig, FixtureApiSource, LicenseStatus, Market, Match, Outcome, Rule, SavedAiReportPreset, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
 import { BODY_ODDS_PRESETS, TOTAL_ODDS_PRESETS, formatBandSummary, parseMyanmarOdds } from '../shared/odds';
+import { channelName, escapeHtml, fallbackSummarySettings, getChannelSettings, marketLabel, money, viewResult, type ViewResult } from '../shared/reportUtils';
+import { AiAutoMapModal, AiBetImportModal, AiCustomReportModal, AiMatchImportModal, AiSettingsCard } from './ai/AiModals';
+import type { AiExtractedBetDraft, AiExtractedMatchDraft } from './ai/geminiHelpers';
 
 const uid = () => crypto.randomUUID();
 const localDate = (date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Yangon', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
@@ -17,8 +20,6 @@ const commonVoiceOptions: { key: CommonVoiceKey; label: string }[] = [
   ...'0123456789'.split('').map(key => ({ key: key as CommonVoiceKey, label: key })),
   { key: 'k', label: 'K · 000' }, { key: 'w', label: 'W · 0000' }, { key: 'l', label: 'L · 00000' }, { key: 'm', label: 'M · 000000' },
 ];
-const money = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.abs(n));
-const escapeHtml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const percent = (n: number) => Math.max(0, Math.min(100, Number.isFinite(n) ? n : 0));
 const sortBets = (items: Bet[]) => [...items].sort((a, b) =>
   (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER)
@@ -28,8 +29,6 @@ const sortBets = (items: Bet[]) => [...items].sort((a, b) =>
 const sortSettlements = (items: Settlement[], mode: 'latest' | 'ledger') => mode === 'latest'
   ? [...items].sort((a, b) => (b.bet.placedAt ?? '').localeCompare(a.bet.placedAt ?? '') || b.bet.id.localeCompare(a.bet.id))
   : items;
-type ViewResult = { gross: number; adjustment: number; final: number; grossLabel: string; adjustmentLabel: string; finalLabel: string };
-type ReportTotals = { betAmount: number; grossWin: number; grossLoss: number; winCom: number; loseCom: number; netWin: number; netLoss: number; columnTotal: number; commission: number; commissionEffect: number; total: number; commissionRate: number; commissionLabel: string };
 type BulkMatchRow = { nextDay: boolean; time: string; teams: [string, string]; bd?: string; ou?: string };
 type BulkPreview = { rows: BulkMatchRow[]; missingCodes: Record<string, string> };
 type ImportTeamPlan = { source: TransferTeam; existing?: Team; code: string };
@@ -80,19 +79,6 @@ const ruleFromCode = (market: Market, code: string, customAliases?: Record<strin
 };
 const findUnconfirmedCustomRule = (rules: Rule[], customAliases?: Record<string, CustomRuleAlias>) =>
   rules.find(rule => rule.status !== 'closed' && !parseMyanmarOdds(rule.code, customAliases) && !rule.customConfirmed);
-const viewResult = (settlement: Settlement, settings: BookmakerSettings, view: ViewMode): ViewResult => {
-  if (settlement.label === 'Pending' || settlement.band.outcome === 'refund') return { gross: 0, adjustment: 0, final: 0, grossLabel: settlement.label, adjustmentLabel: '—', finalLabel: settlement.label };
-  const playerGross = settlement.signed;
-  const playerAdjustment = settings.mode === 'summary'
-    ? playerGross > 0 ? -playerGross * settings.winTaxRate / 100 : 0
-    : playerGross > 0 ? -playerGross * settings.playerWinDeduction / 100 : Math.abs(playerGross) * settings.playerLossRebate / 100;
-  const playerFinal = playerGross + playerAdjustment;
-  const gross = view === 'player' ? playerGross : -playerGross;
-  const adjustment = view === 'player' ? playerAdjustment : -playerAdjustment;
-  const final = view === 'player' ? playerFinal : -playerFinal;
-  const winner = view === 'player' ? 'Player' : 'ဒိုင်';
-  return { gross, adjustment, final, grossLabel: gross > 0 ? `${winner} နိုင်` : `${winner} ရှုံး`, adjustmentLabel: adjustment ? 'Commission' : '—', finalLabel: final > 0 ? `${winner} နိုင်` : `${winner} ရှုံး` };
-};
 // The commission column only needs the rate; whether it belongs to the player or
 // the bookmaker is already communicated by the WIN / LOSE / Final columns.
 const adjustmentRate = (result: ViewResult) => result.gross === 0 ? 0 : Math.round(Math.abs(result.adjustment / result.gross) * 100);
@@ -177,7 +163,6 @@ const displayRuleCode = (settlement: Settlement) => isOppositeSelection(settleme
 const ruleBaseLabel = (match: Match, rule: Rule) => rule.market === 'body'
   ? (bodyBaseSide(rule) === 'home' ? match.home : match.away)
   : 'Up';
-const marketLabel = (rule: Rule) => rule.market === 'body' ? 'BD' : 'O/U';
 const sourceRuleLabel = (settlement: Settlement) => `${marketLabel(settlement.rule)} ${settlement.rule.code} · ${ruleBaseLabel(settlement.match, settlement.rule)} အခြေခံ`;
 const baseSideLabel = (rule: Rule) => rule.market === 'body' ? (bodyBaseSide(rule) === 'home' ? 'ဘယ်အသင်း' : 'ညာအသင်း') : 'Up';
 const baseRuleReference = (settlement: Settlement) => `${baseSideLabel(settlement.rule)} · ${marketLabel(settlement.rule)} ${settlement.rule.code}`;
@@ -225,11 +210,7 @@ function selectionLabel(settlement: Settlement): string {
   if (rule.market === 'body') return bet.selection === 'home' ? match.home : match.away;
   return bet.selection === 'up' ? 'Up' : 'Down';
 }
-const fallbackSummarySettings = (): BookmakerSettings => ({ mode: 'summary', playerWinDeduction: 0, playerLossRebate: 0, winTaxRate: 5, turnoverCommissionRate: 2 });
-const getChannelSettings = (store: Store, bookmaker: Bookmaker): BookmakerSettings =>
-  store.settings.bookmakerSettings[bookmaker] ?? (bookmaker === 'viber'
-    ? { mode: 'direct' as const, playerWinDeduction: 3, playerLossRebate: 2, winTaxRate: 0, turnoverCommissionRate: 0 }
-    : fallbackSummarySettings());
+type ReportTotals = { betAmount: number; grossWin: number; grossLoss: number; winCom: number; loseCom: number; netWin: number; netLoss: number; columnTotal: number; commission: number; commissionEffect: number; total: number; commissionRate: number; commissionLabel: string };
 const computeReportTotals = (items: Settlement[], settings: BookmakerSettings, view: ViewMode): ReportTotals => {
   const results = items.map(settlement => viewResult(settlement, settings, view));
   const betAmount = items.reduce((n, x) => n + x.bet.amount, 0);
@@ -283,7 +264,6 @@ const buildMatchKeyResolver = (allMatches: Match[]) => {
     return apiByNameKey.get(nameKey) ?? `name:${nameKey}`;
   };
 };
-const channelName = (store: Store, id: Bookmaker) => store.settings.channels.find(channel => channel.id === id)?.name ?? id;
 const channelFileName = (store: Store, id: Bookmaker) => {
   const readable = channelName(store, id).trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}._-]+/gu, '').replace(/^-+|-+$/g, '');
   return readable || id;
@@ -526,6 +506,11 @@ export function App() {
   const [apiImportModalOpen, setApiImportModalOpen] = useState(false); const [apiImportStep, setApiImportStep] = useState<'select' | 'rules'>('select'); const [apiImportLoading, setApiImportLoading] = useState(false); const [apiImportFixtures, setApiImportFixtures] = useState<ApiFixture[]>([]); const [apiImportPool, setApiImportPool] = useState<Record<number, ApiFixture>>({}); const [apiImportSearch, setApiImportSearch] = useState(''); const [apiImportLeague, setApiImportLeague] = useState('ALL'); const [apiImportRangeMode, setApiImportRangeMode] = useState<'night_window' | 'active_day' | 'tomorrow' | 'custom'>('night_window'); const [apiImportCustomDate, setApiImportCustomDate] = useState(''); const [apiImportUpcomingOnly, setApiImportUpcomingOnly] = useState(false); const [apiImportSelectedIds, setApiImportSelectedIds] = useState<number[]>([]); const [apiImportSwappedIds, setApiImportSwappedIds] = useState<Record<number, boolean>>({}); const [apiImportDrafts, setApiImportDrafts] = useState<Record<number, { bdCode: string; ouCode: string; bodyBaseSide: BodyBaseSide; provisional: boolean }>>({}); const [apiImportTargets, setApiImportTargets] = useState<string[] | null>(null); const [apiImportBdCode, setApiImportBdCode] = useState('1+80'); const [apiImportOuCode, setApiImportOuCode] = useState('2-60'); const [apiImportProvisional, setApiImportProvisional] = useState(true); const [apiImportError, setApiImportError] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false); const [bulkModalOpen, setBulkModalOpen] = useState(false); const [bulkJson, setBulkJson] = useState(''); const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null); const [bulkError, setBulkError] = useState(''); const [bulkTargetChannels, setBulkTargetChannels] = useState<string[] | null>(null); const [bulkApiQueue, setBulkApiQueue] = useState<string[]>([]); const [bulkApiBusy, setBulkApiBusy] = useState(false);
   const [quickTeamModalOpen, setQuickTeamModalOpen] = useState(false); const [matchFormModalOpen, setMatchFormModalOpen] = useState(false); const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiConfigView | null>(null);
+  const [aiMatchModalOpen, setAiMatchModalOpen] = useState(false);
+  const [aiBetModalOpen, setAiBetModalOpen] = useState(false);
+  const [aiAutoMapModalOpen, setAiAutoMapModalOpen] = useState(false);
+  const [aiReportModalOpen, setAiReportModalOpen] = useState(false);
   const [unknownRulePrompt, setUnknownRulePrompt] = useState<{
     match: Match;
     request: QuickRuleRequest;
@@ -550,14 +535,21 @@ export function App() {
   const activeVoiceSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const activeVoiceAudioFinishRef = useRef<(() => void) | null>(null);
   const loadAuthorizedApp = async () => {
-    const [loadedStore, cfg] = await Promise.all([
+    const [loadedStore, cfg, aiCfg] = await Promise.all([
       window.footballPos.data.load(),
-      window.footballPos.apiFootball.getConfig()
+      window.footballPos.apiFootball.getConfig(),
+      window.footballPos.ai.getConfig().catch(() => null),
     ]);
     setStore(loadedStore);
     setFixtureConfig(cfg);
     setServerUrlInput(cfg.serverUrl || cfg.effectiveServerUrl);
     setApiKeyConfigured(cfg.configured);
+    if (aiCfg) {
+      setAiConfig(aiCfg);
+      if (aiCfg.source === 'server' && cfg.effectiveServerUrl) {
+        void window.footballPos.ai.syncServerConfig().then(setAiConfig).catch(() => undefined);
+      }
+    }
   };
   const refreshLicenseStatus = async (): Promise<LicenseStatus> => {
     const status = await window.footballPos.license.status();
@@ -1589,6 +1581,234 @@ export function App() {
       setEditBetDraft(null);
       setEditMatchSearch('');
     }
+  };
+  const commitAiMatches = async (drafts: AiExtractedMatchDraft[], targetChannelIds: string[]) => {
+    if (!store) return;
+    const targets = targetChannelIds.filter(id => enabledChannels.some(c => c.id === id));
+    if (!targets.length) throw new Error('Channel အနည်းဆုံး ၁ ခု ရွေးချယ်ပါ။');
+
+    const activeUsedCodes = new Set(teams.map(t => t.code.toLowerCase()));
+    const createdActiveTeams: Team[] = [];
+    const ensureLocalTeam = (rawName: string): Team => {
+      const cleanName = rawName.trim();
+      const existing = [...teams, ...createdActiveTeams].find(t => normalizeTeamName(t.name) === normalizeTeamName(cleanName));
+      if (existing) return existing;
+      const donor = allTeams.find(t => normalizeTeamName(t.name) === normalizeTeamName(cleanName));
+      const code = donor?.code && !activeUsedCodes.has(donor.code.toLowerCase())
+        ? (() => { activeUsedCodes.add(donor.code.toLowerCase()); return donor.code.toLowerCase(); })()
+        : suggestApiShortCode(cleanName, activeUsedCodes);
+      const created: Team = {
+        id: uid(),
+        bookmaker: activeBookmaker,
+        name: donor?.name ?? cleanName,
+        code,
+        voiceName: donor?.voiceName,
+        hasVoiceClip: false,
+        apiTeamId: donor?.apiTeamId,
+        apiName: donor?.apiName,
+      };
+      createdActiveTeams.push(created);
+      return created;
+    };
+
+    const resolvedDrafts = drafts.map(d => ({
+      ...d,
+      homeTeam: ensureLocalTeam(d.home),
+      awayTeam: ensureLocalTeam(d.away),
+    }));
+
+    let workingTeams = [...allTeams];
+    if (createdActiveTeams.length) {
+      for (const nt of createdActiveTeams) {
+        const donor = allTeams.find(t => t.hasVoiceClip && normalizeTeamName(t.name) === normalizeTeamName(nt.name));
+        if (donor && await window.footballPos.teamVoice.copy(donor.id, nt.id)) nt.hasVoiceClip = true;
+      }
+      workingTeams = [...workingTeams, ...createdActiveTeams];
+    }
+
+    const sourcePool = [...teams, ...createdActiveTeams].filter(t =>
+      resolvedDrafts.some(d => d.homeTeam.id === t.id || d.awayTeam.id === t.id),
+    );
+
+    let workingMatches = [...matches];
+    let createdMatchesCount = 0;
+    let createdTeamsCount = createdActiveTeams.length;
+    let skippedExisting = 0;
+
+    for (const destId of targets) {
+      let nameMap = new Map<string, string>();
+      if (destId !== activeBookmaker) {
+        const res = await ensureTeamsInChannel(workingTeams, sourcePool, destId);
+        workingTeams = res.nextTeams;
+        nameMap = res.nameMap;
+        createdTeamsCount += res.created;
+      }
+      const destDayMatches = workingMatches.filter(m => m.date === activeDate && m.bookmaker === destId);
+      for (const d of resolvedDrafts) {
+        const homeName = nameMap.get(normalizeTeamName(d.homeTeam.name)) ?? d.homeTeam.name;
+        const awayName = nameMap.get(normalizeTeamName(d.awayTeam.name)) ?? d.awayTeam.name;
+        if (findSameMatchInChannel(destDayMatches, homeName, awayName)) {
+          skippedExisting += 1;
+          continue;
+        }
+        const nextDayFlag = d.time < '06:00';
+        const rules: Rule[] = [];
+        if (d.bdCode.trim()) {
+          const bdRule = ruleFromCode('body', d.bdCode.trim(), store.settings.customRuleAliases);
+          rules.push({ ...bdRule, bodyBaseSide: d.bodyBaseSide });
+        }
+        if (d.ouCode.trim()) {
+          rules.push(ruleFromCode('total', d.ouCode.trim(), store.settings.customRuleAliases));
+        }
+        const created: Match = {
+          id: uid(),
+          date: activeDate,
+          bookmaker: destId,
+          time: d.time,
+          home: homeName,
+          away: awayName,
+          homeScore: null,
+          awayScore: null,
+          postponed: false,
+          kickoffAt: kickoffIso(activeDate, d.time, nextDayFlag),
+          rules,
+        };
+        workingMatches.push(created);
+        destDayMatches.push(created);
+        createdMatchesCount += 1;
+      }
+    }
+
+    if (createdMatchesCount === 0 && createdTeamsCount === 0) {
+      throw new Error('ရွေးထားသော Channel များတွင် ဤ Match များ အားလုံး ရှိပြီးသားဖြစ်သည်။');
+    }
+    await save({ ...store, teams: workingTeams, matches: workingMatches });
+    flash(`🤖 AI ဖြင့် Channel ${targets.length} ခုသို့ Match ${createdMatchesCount} ပွဲ${createdTeamsCount ? ` · Team အသစ် ${createdTeamsCount} သင်း` : ''}${skippedExisting ? ` (ရှိပြီးသား ${skippedExisting} ပွဲကျော်)` : ''} ထည့်ပြီးပါပြီ။`);
+  };
+  const commitAiBets = async (drafts: AiExtractedBetDraft[], nextHints: NonNullable<Store['settings']['aiBetHints']>) => {
+    if (!store) return;
+    const prior = sortBets(bets.filter(item => item.date === activeDate && item.bookmaker === activeBookmaker));
+    const requestedIndex = insertAfterBetId ? prior.findIndex(item => item.id === insertAfterBetId) + 1 : prior.length;
+    const insertAt = requestedIndex > 0 ? requestedIndex : prior.length;
+    const count = drafts.length;
+    const shifted = prior.map((item, index) => ({
+      ...item,
+      sortOrder: index >= insertAt ? index + count : index,
+    }));
+
+    const newBets: Bet[] = drafts.map((d, idx) => {
+      const match = dayMatches.find(m => m.id === d.matchId);
+      if (!match) throw new Error('ရွေးထားသော Match မတွေ့ပါ။');
+      const rule =
+        match.rules.find(r => r.market === d.market && r.status !== 'closed') ??
+        match.rules.find(r => r.market === d.market);
+      if (!rule) throw new Error(`${match.home} vs ${match.away} အတွက် ${d.market === 'body' ? 'BD' : 'O/U'} rule မရှိသေးပါ။`);
+      const amountNum = Math.round(Number(d.amount));
+      if (!Number.isFinite(amountNum) || amountNum <= 0) throw new Error('ထိုးငွေ ပမာဏ မမှန်ကန်ပါ။');
+      return {
+        id: uid(),
+        date: activeDate,
+        bookmaker: activeBookmaker,
+        matchId: match.id,
+        ruleId: rule.id,
+        selection: d.selection,
+        note: d.note.trim(),
+        amount: amountNum,
+        sortOrder: insertAt + idx,
+        ruleSnapshot: structuredClone(rule),
+        placedAt: new Date().toISOString(),
+        lateEntry: false,
+        lateReason: '',
+      };
+    });
+
+    await save({
+      ...store,
+      settings: { ...store.settings, aiBetHints: nextHints },
+      bets: [...bets.filter(item => item.date !== activeDate || item.bookmaker !== activeBookmaker), ...shifted, ...newBets],
+    });
+    setInsertAfterBetId(null);
+    const totalAmt = newBets.reduce((n, b) => n + b.amount, 0);
+    flash(`🤖 AI ဖြင့် လောင်းမှတ်တမ်း ${newBets.length} ခု (${money(totalAmt)} Ks) သိမ်းပြီးပါပြီ။`);
+  };
+  const loadFixturesForAiAutoMap = async (): Promise<ApiFixture[]> => {
+    const unlinked = dayMatches.filter(m => !m.apiFixtureId);
+    const dates = [...new Set([
+      activeDate,
+      nextDate(activeDate),
+      ...unlinked.map(m => kickoffLocalDate(m.kickoffAt) || (m.time < '06:00' ? nextDate(m.date) : m.date)),
+    ])];
+    const pool = new Map<number, ApiFixture>();
+    for (const date of dates) {
+      const list = await loadFixtureDate(date);
+      list.forEach(f => pool.set(f.id, f));
+    }
+    return [...pool.values()];
+  };
+  const applyAiAutoMapSuggestions = async (
+    items: { match: Match; fixture: ApiFixture; reversed: boolean }[],
+    applyAllChannels: boolean,
+  ) => {
+    if (!store || !items.length) return;
+    let workingMatches = [...matches];
+    let workingAllTeams = [...allTeams];
+    let linkedCount = 0;
+
+    for (const { match: sourceMatch, fixture, reversed } of items) {
+      const final = finalApiStatuses.has(fixture.status);
+      const apiHomeScore = fixture.fullTimeHome ?? fixture.homeScore;
+      const apiAwayScore = fixture.fullTimeAway ?? fixture.awayScore;
+      const applyWithScore = (target: Match, isRev: boolean): Match => {
+        const base = matchWithFixture(target, fixture, isRev);
+        if (final && apiHomeScore !== null && apiAwayScore !== null) {
+          return {
+            ...base,
+            homeScore: isRev ? apiAwayScore : apiHomeScore,
+            awayScore: isRev ? apiHomeScore : apiAwayScore,
+            postponed: false,
+            resultSource: 'api-football',
+          };
+        }
+        return base;
+      };
+
+      const updated = applyWithScore(sourceMatch, reversed);
+      workingMatches = workingMatches.map(m => m.id === updated.id ? updated : m);
+      workingAllTeams = learnApiTeamsForChannel(workingAllTeams, sourceMatch, fixture, reversed);
+      linkedCount += 1;
+
+      if (applyAllChannels && otherChannels.length > 0) {
+        for (const destChannel of otherChannels) {
+          const destDayMatches = workingMatches.filter(m => m.date === sourceMatch.date && m.bookmaker === destChannel.id);
+          const target = findSameMatchInChannel(destDayMatches, sourceMatch.home, sourceMatch.away, fixture.id);
+          if (!target) continue;
+          const conflict = destDayMatches.find(m => m.id !== target.id && m.apiFixtureId === fixture.id);
+          if (conflict) continue;
+          const swappedToSource = normalizeTeamName(target.home) === normalizeTeamName(sourceMatch.away)
+            && normalizeTeamName(target.away) === normalizeTeamName(sourceMatch.home);
+          const destReversed = swappedToSource ? !reversed : reversed;
+          const destUpdated = applyWithScore(target, destReversed);
+          workingMatches = workingMatches.map(m => m.id === destUpdated.id ? destUpdated : m);
+          workingAllTeams = learnApiTeamsForChannel(workingAllTeams, target, fixture, destReversed);
+        }
+      }
+    }
+
+    await save({ ...store, teams: workingAllTeams, matches: workingMatches });
+    setBulkApiQueue([]);
+    flash(`🤖 AI Auto-Map ဖြင့် Match ${linkedCount} ပွဲ ချိတ်ဆက်ပြီး Team mapping များ မှတ်သားပြီးပါပြီ။`);
+  };
+  const saveAiReportPreset = async (preset: SavedAiReportPreset) => {
+    if (!store) return;
+    const prev = store.settings.aiReportPresets ?? [];
+    const next = [preset, ...prev.filter(p => p.id !== preset.id)].slice(0, 20);
+    await save({ ...store, settings: { ...store.settings, aiReportPresets: next } });
+    flash(`Preset “${preset.name}” သိမ်းပြီးပါပြီ။`);
+  };
+  const deleteAiReportPreset = async (id: string) => {
+    if (!store) return;
+    const next = (store.settings.aiReportPresets ?? []).filter(p => p.id !== id);
+    await save({ ...store, settings: { ...store.settings, aiReportPresets: next } });
   };
   const saveQuickBet = async (request: QuickRequest, match: Match) => {
     if (!store) return;
@@ -3211,6 +3431,7 @@ export function App() {
             <small>API List မှ ရွေးထည့်ခြင်း၊ JSON Import သို့မဟုတ် + Match အသစ်ဖြင့် ထည့်ပါ။</small>
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               <button type="button" className="secondary" onClick={() => void openApiMatchImport()}>🌐 API မှ Match ထည့်</button>
+              <button type="button" className="secondary" onClick={() => setAiMatchModalOpen(true)}>🤖 AI Match/ကြေးထည့်</button>
               <button type="button" className="secondary" onClick={() => { setBulkModalOpen(true); setBulkError(''); }}>⚡ JSON Import</button>
               <button type="button" className="secondary" onClick={() => { resetMatchForm(); setMatchFormModalOpen(true); }}>+ Match အသစ်</button>
             </div>
@@ -3234,8 +3455,12 @@ export function App() {
         <div className="matches-compact-actions">
           <button type="button" onClick={() => { resetMatchForm(); setMatchFormModalOpen(true); }}>+ Match အသစ်</button>
           <button type="button" className="secondary" onClick={() => void openApiMatchImport()}>🌐 API မှ Match ထည့်</button>
+          <button type="button" className="secondary" onClick={() => setAiMatchModalOpen(true)}>🤖 AI Match/ကြေးထည့်</button>
           <button type="button" className="secondary" onClick={() => { setBulkModalOpen(true); setBulkError(''); }}>⚡ JSON Import</button>
           <button type="button" className={dayMatches.some(m => !m.apiFixtureId) ? '' : 'secondary'} disabled={bulkApiBusy || dayMatches.length === 0} onClick={() => void bulkLinkApiMatches()}>{bulkApiBusy ? 'API ရှာနေသည်…' : '🔗 API အားလုံးချိတ်'}</button>
+          {dayMatches.some(m => !m.apiFixtureId) && (
+            <button type="button" className="secondary" onClick={() => setAiAutoMapModalOpen(true)}>🤖 AI API Map</button>
+          )}
           {otherChannels.length > 0 && <button type="button" className="secondary" disabled={dayMatches.length === 0} onClick={openCloneModal}>📤 Channel များသို့ ကူးမည်</button>}
           <button type="button" className="secondary" onClick={() => setQuickTeamModalOpen(true)}>👥 + Team</button>
         </div>
@@ -3301,6 +3526,7 @@ export function App() {
           <div className="quick-mode-tabs" role="tablist" aria-label="Bet entry mode">
             <button type="button" role="tab" aria-selected={quickEntryMode === 'bet'} className={quickEntryMode === 'bet' ? 'selected' : ''} onClick={() => setQuickEntryMode('bet')}>⚡ Quick Bet</button>
             <button type="button" role="tab" aria-selected={quickEntryMode === 'manual'} className={quickEntryMode === 'manual' ? 'selected' : ''} onClick={() => setQuickEntryMode('manual')}>📝 Normal Bet</button>
+            <button type="button" onClick={() => setAiBetModalOpen(true)}>🤖 AI Bet</button>
           </div>
         </div>
 
@@ -3381,7 +3607,7 @@ export function App() {
     <button type="button" onClick={() => void saveApiKey()}>Key လုံခြုံစွာသိမ်းမည်</button>
     <button type="button" className="secondary" onClick={() => void testApi()}>Connection စမ်းမည်</button>
   </>}{!apiMessage && (fixtureConfig?.source ?? 'server') === 'server' && fixtureConfig?.effectiveServerUrl && <p className="muted" style={{ color: '#1b5e36' }}>✓ Built-in Shared Server ချိတ်ဆက်ပြီးသားဖြစ်သည် ({fixtureConfig.effectiveServerUrl}) — User မှ ထပ်ထည့်စရာမလိုပါ။</p>}{apiMessage && <p className="muted">{apiMessage}</p>}<label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.automation.enabled} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, enabled: e.target.checked } } })}/> ညပိုင်း result အလိုအလျောက်စစ်မည် · Computer/display awake ထားမည်</label><div className="form-grid"><label>စစ်ဆေးချိန်မှ<input type="time" value={store.settings.automation.windowStart} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowStart: e.target.value } } })}/></label><label>စစ်ဆေးချိန်အထိ<input type="time" value={store.settings.automation.windowEnd} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowEnd: e.target.value } } })}/></label><label>မိနစ်ခြား<input type="number" min="5" max="60" value={store.settings.automation.pollMinutes} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, pollMinutes: Math.max(5, Number(e.target.value) || 10) } } })}/></label></div><button type="button" disabled={automationBusy} onClick={() => void checkApiResults(true)}>{automationBusy ? 'စစ်ဆေးနေသည်…' : 'Result ယခုစစ်မည်'}</button><div className={`automation-status ${automationWindowActive ? 'active' : ''}`}><span className="automation-dot"/><div><b>{automationStatus}</b>{automationSettings?.enabled && <small>Computer/display awake · Myanmar time window {automationSettings.windowStart}–{automationSettings.windowEnd} · {automationSettings.pollMinutes} မိနစ်ခြား</small>}</div></div></section>
-  <section className="card viber-delivery-card"><p className="eyebrow">VIBER AUTO DELIVERY</p><h2>PDF ကို Viber Group သို့ပို့ရန်</h2><p className="muted">ပို့မည့်အချိန်တွင် configured group name ကို Viber conversation search ဖြင့်ရှာပြီး ရွေးပါမည်။ Accounting date တစ်ရက်တွင် ရွေးထားသော channel များ၌ data ရှိပါက အဆိုပါ report အားလုံး ready ဖြစ်သည်အထိစောင့်ပြီး PDF များကို တစ်ဆက်တည်းပို့မည်။</p><label>Viber Group Name<input value={store.settings.viberDelivery.groupName} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, groupName: e.target.value } } })} placeholder="ဥပမာ ဒိုင် gp စစ် test"/></label><button type="button" className="secondary" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void testViberGroupSelection()}>{viberSendBusy ? 'Viber ကိုစစ်နေသည်…' : 'Configured Group ကို ရှာဖွင့် စမ်းမည်'}</button><label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.viberDelivery.autoSend} disabled={!store.settings.viberDelivery.groupName.trim()} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, autoSend: e.target.checked } } })}/> PDF ထွက်ပြီးလျှင် ဤ Viber group သို့ အလိုအလျောက်ပို့မည်</label><div className="viber-channel-selector"><div className="viber-channel-selector-title">Viber သို့ အလိုအလျောက် ပို့မည့် ဒိုင် / Channel များ:</div><div className="viber-channel-chips">{enabledChannels.map(channel => { const currentTargets = store.settings.viberDelivery.targetChannels ?? enabledChannels.map(c => c.id); const isChecked = currentTargets.includes(channel.id); return <label key={channel.id} className={`viber-channel-chip ${isChecked ? 'active' : ''}`}><input type="checkbox" checked={isChecked} onChange={e => { const next = e.target.checked ? [...new Set([...currentTargets, channel.id])] : currentTargets.filter(id => id !== channel.id); void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, targetChannels: next } } }); }}/><span>{channel.name}</span></label>; })}</div><small className="viber-channel-hint">အမှန်ခြစ်ထားသော Channel များ၏ ပွဲများပြီးပါက Viber group သို့ အလိုအလျောက် ပို့မည်။ (အခြား Channel များကို စောင့်ဆိုင်းမည်မဟုတ်ပါ)</small></div><button type="button" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void sendCurrentReportToViber()}>{viberSendBusy ? 'Viber သို့ပို့နေသည်…' : `လက်ရှိ ${activeChannel?.name ?? activeBookmaker} Report PDF ကို Test ပို့မည်`}</button>{store.settings.viberDelivery.lastMessage && <div className={`automation-status ${store.settings.viberDelivery.lastStatus === 'sent' ? 'active' : ''}`}><span className="automation-dot"/><div><b>{store.settings.viberDelivery.lastMessage}</b>{store.settings.viberDelivery.lastSentAt && <small>{new Date(store.settings.viberDelivery.lastSentAt).toLocaleString('en-GB', { timeZone: 'Asia/Yangon' })}</small>}</div></div>}<p className="muted">App နှင့် Viber ကိုဖွင့်ထားရမည်။ Group name ကို အခြား chat နှင့် မတူအောင် unique ဖြစ်စေပါ။ ရှာဖွေရွေးချယ်မှု မအောင်မြင်လျှင် PDF မပို့ဘဲ နောက် interval တွင် retry လုပ်သည်။ ပို့ပြီးသော date/channel ကို ထပ်မပို့ပါ။</p></section></div>}
+  <section className="card viber-delivery-card"><p className="eyebrow">VIBER AUTO DELIVERY</p><h2>PDF ကို Viber Group သို့ပို့ရန်</h2><p className="muted">ပို့မည့်အချိန်တွင် configured group name ကို Viber conversation search ဖြင့်ရှာပြီး ရွေးပါမည်။ Accounting date တစ်ရက်တွင် ရွေးထားသော channel များ၌ data ရှိပါက အဆိုပါ report အားလုံး ready ဖြစ်သည်အထိစောင့်ပြီး PDF များကို တစ်ဆက်တည်းပို့မည်။</p><label>Viber Group Name<input value={store.settings.viberDelivery.groupName} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, groupName: e.target.value } } })} placeholder="ဥပမာ ဒိုင် gp စစ် test"/></label><button type="button" className="secondary" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void testViberGroupSelection()}>{viberSendBusy ? 'Viber ကိုစစ်နေသည်…' : 'Configured Group ကို ရှာဖွင့် စမ်းမည်'}</button><label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.viberDelivery.autoSend} disabled={!store.settings.viberDelivery.groupName.trim()} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, autoSend: e.target.checked } } })}/> PDF ထွက်ပြီးလျှင် ဤ Viber group သို့ အလိုအလျောက်ပို့မည်</label><div className="viber-channel-selector"><div className="viber-channel-selector-title">Viber သို့ အလိုအလျောက် ပို့မည့် ဒိုင် / Channel များ:</div><div className="viber-channel-chips">{enabledChannels.map(channel => { const currentTargets = store.settings.viberDelivery.targetChannels ?? enabledChannels.map(c => c.id); const isChecked = currentTargets.includes(channel.id); return <label key={channel.id} className={`viber-channel-chip ${isChecked ? 'active' : ''}`}><input type="checkbox" checked={isChecked} onChange={e => { const next = e.target.checked ? [...new Set([...currentTargets, channel.id])] : currentTargets.filter(id => id !== channel.id); void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, targetChannels: next } } }); }}/><span>{channel.name}</span></label>; })}</div><small className="viber-channel-hint">အမှန်ခြစ်ထားသော Channel များ၏ ပွဲများပြီးပါက Viber group သို့ အလိုအလျောက် ပို့မည်။ (အခြား Channel များကို စောင့်ဆိုင်းမည်မဟုတ်ပါ)</small></div><button type="button" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void sendCurrentReportToViber()}>{viberSendBusy ? 'Viber သို့ပို့နေသည်…' : `လက်ရှိ ${activeChannel?.name ?? activeBookmaker} Report PDF ကို Test ပို့မည်`}</button>{store.settings.viberDelivery.lastMessage && <div className={`automation-status ${store.settings.viberDelivery.lastStatus === 'sent' ? 'active' : ''}`}><span className="automation-dot"/><div><b>{store.settings.viberDelivery.lastMessage}</b>{store.settings.viberDelivery.lastSentAt && <small>{new Date(store.settings.viberDelivery.lastSentAt).toLocaleString('en-GB', { timeZone: 'Asia/Yangon' })}</small>}</div></div>}<p className="muted">App နှင့် Viber ကိုဖွင့်ထားရမည်။ Group name ကို အခြား chat နှင့် မတူအောင် unique ဖြစ်စေပါ။ ရှာဖွေရွေးချယ်မှု မအောင်မြင်လျှင် PDF မပို့ဘဲ နောက် interval တွင် retry လုပ်သည်။ ပို့ပြီးသော date/channel ကို ထပ်မပို့ပါ။</p></section><AiSettingsCard config={aiConfig} hasServerUrl={Boolean(fixtureConfig?.effectiveServerUrl)} onSyncServer={async () => { const next = await window.footballPos.ai.syncServerConfig(); setAiConfig(next); }} onSaveConfig={async input => { const next = await window.footballPos.ai.saveConfig(input); setAiConfig(next); }} onTest={() => window.footballPos.ai.test()}/></div>}
   {page === 'settings' && settingsTab === 'report' && <section className="card settings-tab-card"><p className="eyebrow">CURRENT DATE DATA</p><h2>{activeDate} · {activeChannel?.name ?? activeBookmaker}</h2><p className="muted">Match {dayMatches.length} ပွဲနှင့် လောင်းမှတ်တမ်း {dayBets.length} ခုကို ရွေးထားသော channel သို့ ရွှေ့နိုင်သည်၊ သို့မဟုတ် မူရင်းကိုထားပြီး copy ကူးနိုင်သည်။</p><label className="transfer-destination">ပို့မည့် Channel<select value={transferDestination} onChange={e => setTransferDestination(e.target.value)}>{otherChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</select></label><button type="button" disabled={!transferDestination} onClick={() => void transferDayData('move')}>ရွေးထားသော Channel သို့ ရွှေ့မည်</button><button type="button" className="secondary" disabled={!transferDestination} onClick={() => void transferDayData('copy')}>မူရင်းထားပြီး Copy ကူးမည်</button></section>}
   {page === 'settings' && settingsTab === 'report' && <section className="card settings-tab-card transfer-file-card"><p className="eyebrow">DEVICE TRANSFER</p><h2>.fbpos Import / Export</h2><p className="muted">လက်ရှိရွေးထားသော <b>{activeChannel?.name ?? activeBookmaker}</b> · <b>{activeDate}</b> data ကို transfer လုပ်သည်။ Commission၊ voice files၊ API key၊ automation နှင့် Viber setting မပါပါ။</p><button type="button" disabled={transferBusy || (!dayMatches.length && !dayBets.length)} onClick={() => void exportTransferFile()}>{transferBusy ? 'လုပ်ဆောင်နေသည်…' : '⬆ .fbpos Export'}</button><button type="button" className="secondary" disabled={transferBusy} onClick={() => void chooseTransferFile()}>{transferBusy ? 'ဖတ်နေသည်…' : '⬇ .fbpos Import ရွေးမည်'}</button>{transferPreview && <div className="transfer-preview"><div className="transfer-preview-head"><b>Import Preview</b><span>Target: {activeChannel?.name ?? activeBookmaker} · {activeDate}</span></div>{transferPreview.packageData.sourceDate !== activeDate && <div className="transfer-date-warning">မူရင်းရက် {transferPreview.packageData.sourceDate} ကို ရွေးထားသော {activeDate} သို့ ပြောင်းထည့်မည်။</div>}<div className="transfer-counts"><span>Teams <b>{transferPreview.teamPlans.filter(plan => !plan.existing).length} new</b> / {transferPreview.teamPlans.filter(plan => plan.existing).length} existing</span><span>Matches <b>{transferPreview.newMatches} new</b> / {transferPreview.duplicateMatches} duplicate</span><span>Records <b>{transferPreview.newBets} new</b> / {transferPreview.duplicateBets} duplicate</span></div>{transferPreview.teamPlans.some(plan => !plan.existing) && <div className="transfer-team-codes"><b>အသစ်ထည့်မည့် Team short codes</b>{transferPreview.teamPlans.filter(plan => !plan.existing).map(plan => <label key={plan.source.id}><span>{plan.source.name}</span><input value={plan.code} maxLength={12} onChange={e => updateImportTeamCode(plan.source.id, e.target.value)}/></label>)}</div>}<div className="transfer-preview-actions"><button type="button" className="secondary" onClick={() => setTransferPreview(null)}>မလုပ်တော့ပါ</button><button type="button" disabled={transferBusy} onClick={() => void confirmTransferImport()}>Backup ယူပြီး Import မည်</button></div></div>}</section>}
   {page === 'report' && <section className="card report"><div className="report-head"><div><p className="eyebrow">{(activeChannel?.name ?? activeBookmaker).toUpperCase()} DAILY SETTLEMENT · {store.settings.view === 'dai' ? 'ဒိုင် View' : 'Player View'}</p><h2>{activeDate} စာရင်း</h2></div><div><button className="secondary" onClick={async () => { if (await window.footballPos.data.exportCsv(csvRows())) flash('Excel CSV export ပြီးပါပြီ။'); }}>Excel CSV ထုတ်</button><button onClick={() => void exportPdf()}>PDF ထုတ်</button></div></div><LedgerTable rows={reportSettlements} settings={activeCommission} view={store.settings.view} totals={reportTotals} sortable sortMode={reportSortMode} onSortModeChange={setReportSortMode}/><SummaryPanel totals={reportTotals}/></section>}
@@ -3541,6 +3767,7 @@ export function App() {
               <button type="button" className={effectiveAnalyticsView === 'dai' ? 'selected' : ''} onClick={() => setAnalyticsView('dai')}>ဒိုင် View</button>
               <button type="button" className={effectiveAnalyticsView === 'player' ? 'selected' : ''} onClick={() => setAnalyticsView('player')}>Player View</button>
             </div>
+            <button type="button" onClick={() => setAiReportModalOpen(true)}>🤖 AI Custom PDF</button>
           </div>
         </div>
 
@@ -4100,7 +4327,10 @@ export function App() {
               <p className="eyebrow">LINK API FIXTURE · {fixturePicker.match.date}</p>
               <h3>Software: {fixturePicker.match.home} <em>vs</em> {fixturePicker.match.away}</h3>
             </div>
-            <button type="button" className="secondary" onClick={() => setFixturePicker(null)}>✕ ပိတ်မည်</button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button type="button" className="secondary" onClick={() => { setFixturePicker(null); setAiAutoMapModalOpen(true); }}>🤖 AI ဖြင့် Auto-Map</button>
+              <button type="button" className="secondary" onClick={() => setFixturePicker(null)}>✕ ပိတ်မည်</button>
+            </div>
           </div>
           {otherChannels.length > 0 && (
             <label className="check api-modal-sync-check">
@@ -4610,6 +4840,54 @@ export function App() {
       </div>
     );
   })()}
+  <AiMatchImportModal
+    open={aiMatchModalOpen}
+    onClose={() => setAiMatchModalOpen(false)}
+    activeDate={activeDate}
+    activeBookmaker={activeBookmaker}
+    channels={enabledChannels}
+    teams={teams}
+    customAliases={store.settings.customRuleAliases}
+    onCommitMatches={commitAiMatches}
+  />
+  <AiBetImportModal
+    open={aiBetModalOpen}
+    onClose={() => setAiBetModalOpen(false)}
+    activeDate={activeDate}
+    channelName={activeChannel?.name ?? activeBookmaker}
+    dayMatches={dayMatches}
+    teams={teams}
+    hints={store.settings.aiBetHints ?? []}
+    insertAfterBetId={insertAfterBetId}
+    onCommitBets={commitAiBets}
+  />
+  <AiAutoMapModal
+    open={aiAutoMapModalOpen}
+    onClose={() => setAiAutoMapModalOpen(false)}
+    activeDate={activeDate}
+    unlinkedMatches={dayMatches.filter(m => !m.apiFixtureId)}
+    loadFixturesForDates={loadFixturesForAiAutoMap}
+    hasOtherChannels={otherChannels.length > 0}
+    onApplySuggestions={applyAiAutoMapSuggestions}
+  />
+  <AiCustomReportModal
+    open={aiReportModalOpen}
+    onClose={() => setAiReportModalOpen(false)}
+    store={store}
+    settlements={settlements}
+    activeDate={activeDate}
+    defaultView={analyticsView ?? currentView}
+    defaultMultiplier={Number.isFinite(Number(analyticsMultiplier)) && Number(analyticsMultiplier) > 0 ? Number(analyticsMultiplier) : 1}
+    channels={enabledChannels}
+    presets={store.settings.aiReportPresets ?? []}
+    onSavePreset={saveAiReportPreset}
+    onDeletePreset={deleteAiReportPreset}
+    onExportPdf={async (title, html) => {
+      if (await window.footballPos.data.exportPdf(title, html, { pageSize: 'A5', landscape: false })) {
+        flash('AI Custom Report PDF export ပြီးပါပြီ။');
+      }
+    }}
+  />
   {confirmation && <div className="confirm-overlay" role="dialog" aria-modal="true"><div className="confirm-modal"><h3>အတည်ပြုပါ</h3><p>{confirmation.message}</p><div><button type="button" className="secondary" onClick={() => closeConfirm(false)}>မလုပ်တော့ပါ</button><button type="button" autoFocus onClick={() => closeConfirm(true)}>အတည်ပြုမည်</button></div></div></div>}</main>;
 }
 function MatchCard({ match, onSave }: { match: Match; onSave: (m: Match, h: string, a: string, p: boolean) => void }) {
