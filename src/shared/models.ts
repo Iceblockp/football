@@ -150,12 +150,37 @@ export interface PdfExportOptions {
   landscape?: boolean;
   pageSize?: 'A4' | 'A5';
 }
+export type LicenseReason = 'active' | 'missing' | 'invalid' | 'wrong_device' | 'expired' | 'clock_tampered';
+export type FixtureApiSource = 'server' | 'custom';
+export interface FixtureApiConfig {
+  source: FixtureApiSource;
+  serverUrl: string;
+  effectiveServerUrl: string;
+  hasCustomKey: boolean;
+  configured: boolean;
+}
+export interface LicenseStatus {
+  valid: boolean;
+  reason: LicenseReason;
+  deviceId: string;
+  exp?: string;
+  iat?: string;
+  note?: string;
+  daysLeft?: number;
+  message?: string;
+}
 export interface DesktopApi {
+  license: {
+    status: () => Promise<LicenseStatus>;
+    activate: (key: string) => Promise<LicenseStatus>;
+  };
   data: { load: () => Promise<Store>; save: (store: Store) => Promise<void>; backup: (store: Store) => Promise<string>; exportCsv: (rows: string[][]) => Promise<boolean>; exportPdf: (title: string, html: string, options?: PdfExportOptions) => Promise<boolean>; exportPdfAuto: (title: string, html: string) => Promise<string> };
   transfer: { export: (payload: TransferPackageCore) => Promise<boolean>; import: () => Promise<TransferPackage | null> };
   apiFootball: {
     hasKey: () => Promise<boolean>;
     saveKey: (key: string) => Promise<boolean>;
+    getConfig: () => Promise<FixtureApiConfig>;
+    saveConfig: (config: { source: FixtureApiSource; serverUrl?: string }) => Promise<FixtureApiConfig>;
     test: () => Promise<{ ok: boolean; message: string }>;
     fixturesByDate: (date: string) => Promise<ApiFixture[]>;
   };

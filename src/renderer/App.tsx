@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { ApiFixture, Band, Bet, BodyBaseSide, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, Market, Match, Outcome, Rule, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
+import type { ApiFixture, Band, Bet, BodyBaseSide, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, FixtureApiConfig, FixtureApiSource, LicenseStatus, Market, Match, Outcome, Rule, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
 import { BODY_ODDS_PRESETS, TOTAL_ODDS_PRESETS, formatBandSummary, parseMyanmarOdds } from '../shared/odds';
 
 const uid = () => crypto.randomUUID();
@@ -394,6 +394,14 @@ export function App() {
   const [analyticsCopied, setAnalyticsCopied] = useState(false);
   const [analyticsMultiplier, setAnalyticsMultiplier] = useState<string>('1');
   const [analyticsMatchView, setAnalyticsMatchView] = useState<'summary' | 'exposure'>('summary');
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
+  const [licenseKeyInput, setLicenseKeyInput] = useState('');
+  const [licenseBusy, setLicenseBusy] = useState(false);
+  const [licenseError, setLicenseError] = useState('');
+  const [deviceIdCopied, setDeviceIdCopied] = useState(false);
+  const [renewalKeyInput, setRenewalKeyInput] = useState('');
+  const [renewalBusy, setRenewalBusy] = useState(false);
+  const [renewalError, setRenewalError] = useState('');
   const [settingsTab, setSettingsTab] = useState<'general' | 'report' | 'matches' | 'voice' | 'automation'>('general');
   const [activeBookmaker, setActiveBookmaker] = useState<Bookmaker>('viber');
   const [transferDestination, setTransferDestination] = useState<Bookmaker>('messenger');
@@ -401,7 +409,7 @@ export function App() {
   const [newChannelMode, setNewChannelMode] = useState<'direct' | 'summary'>('direct');
   const [matchForm, setMatchForm] = useState({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] as Rule[] }); const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
   const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editingBetId, setEditingBetId] = useState<string | null>(null); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntryMode, setQuickEntryMode] = useState<'bet' | 'rule'>('bet'); const [quickEntry, setQuickEntry] = useState(''); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [quickRuleInput, setQuickRuleInput] = useState(''); const [quickRuleCandidates, setQuickRuleCandidates] = useState<{ request: QuickRuleRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState(''); const [apiKeyConfigured, setApiKeyConfigured] = useState(false); const [apiMessage, setApiMessage] = useState(''); const [automationBusy, setAutomationBusy] = useState(false); const [nextAutomationCheckAt, setNextAutomationCheckAt] = useState<number | null>(null); const [automationClock, setAutomationClock] = useState(Date.now()); const [viberSendBusy, setViberSendBusy] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState(''); const [apiKeyConfigured, setApiKeyConfigured] = useState(false); const [fixtureConfig, setFixtureConfig] = useState<FixtureApiConfig | null>(null); const [serverUrlInput, setServerUrlInput] = useState(''); const [apiMessage, setApiMessage] = useState(''); const [automationBusy, setAutomationBusy] = useState(false); const [nextAutomationCheckAt, setNextAutomationCheckAt] = useState<number | null>(null); const [automationClock, setAutomationClock] = useState(Date.now()); const [viberSendBusy, setViberSendBusy] = useState(false);
   const [fixturePicker, setFixturePicker] = useState<{ match: Match; fixtures: ApiFixture[]; searchDate: string } | null>(null); const [fixtureFilter, setFixtureFilter] = useState(''); const [fixturePickerLoading, setFixturePickerLoading] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false); const [bulkJson, setBulkJson] = useState(''); const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null); const [bulkError, setBulkError] = useState(''); const [bulkTargetChannels, setBulkTargetChannels] = useState<string[] | null>(null); const [bulkApiQueue, setBulkApiQueue] = useState<string[]>([]); const [bulkApiBusy, setBulkApiBusy] = useState(false);
   const [cloneModalOpen, setCloneModalOpen] = useState(false); const [cloneTargets, setCloneTargets] = useState<string[]>([]); const [cloneSyncTeams, setCloneSyncTeams] = useState(true); const [cloneBackfillApi, setCloneBackfillApi] = useState(true); const [cloneBusy, setCloneBusy] = useState(false);
@@ -416,8 +424,43 @@ export function App() {
   const voiceAudioContextRef = useRef<AudioContext | null>(null);
   const activeVoiceSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const activeVoiceAudioFinishRef = useRef<(() => void) | null>(null);
-  useEffect(() => { void window.footballPos.data.load().then(setStore); }, []);
-  useEffect(() => { void window.footballPos.apiFootball.hasKey().then(setApiKeyConfigured); }, []);
+  const loadAuthorizedApp = async () => {
+    const [loadedStore, cfg] = await Promise.all([
+      window.footballPos.data.load(),
+      window.footballPos.apiFootball.getConfig()
+    ]);
+    setStore(loadedStore);
+    setFixtureConfig(cfg);
+    setServerUrlInput(cfg.serverUrl || cfg.effectiveServerUrl);
+    setApiKeyConfigured(cfg.configured);
+  };
+  const refreshLicenseStatus = async (): Promise<LicenseStatus> => {
+    const status = await window.footballPos.license.status();
+    setLicenseStatus(status);
+    return status;
+  };
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const status = await window.footballPos.license.status();
+        if (!active) return;
+        setLicenseStatus(status);
+        if (status.valid) {
+          await loadAuthorizedApp();
+        }
+      } catch (err) {
+        if (!active) return;
+        setLicenseStatus({
+          valid: false,
+          reason: 'invalid',
+          deviceId: 'UNKNOWN',
+          message: err instanceof Error ? err.message : 'License စစ်ဆေးမှု မအောင်မြင်ပါ။'
+        });
+      }
+    })();
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = store?.settings.theme ?? 'light';
   }, [store?.settings.theme]);
@@ -437,7 +480,71 @@ export function App() {
       if (rule) option.textContent = `${rule.market === 'body' ? 'BD' : 'O/U'} — ${rule.code} [${rule.status === 'closed' ? 'ပိတ် · Late entry only' : rule.provisional ? 'ယာယီ · အကြေးမထွက်သေး' : 'ဖွင့်'}]`;
     });
   }, [store, betForm.matchId]);
-  const save = async (next: Store) => { setStore(next); await window.footballPos.data.save(next); };
+  const save = async (next: Store) => {
+    setStore(next);
+    try {
+      await window.footballPos.data.save(next);
+    } catch (err) {
+      const status = await refreshLicenseStatus().catch(() => null);
+      if (status && !status.valid) return;
+      throw err;
+    }
+  };
+  const copyDeviceId = async () => {
+    const id = licenseStatus?.deviceId;
+    if (!id) return;
+    try {
+      await navigator.clipboard.writeText(id);
+      setDeviceIdCopied(true);
+      window.setTimeout(() => setDeviceIdCopied(false), 2000);
+    } catch {
+      setLicenseError('Clipboard သို့ Copy ကူးမရပါ — Device ID ကို ကိုယ်တိုင် Select လုပ်ပြီး ကူးယူပါ။');
+    }
+  };
+  const submitLicenseActivation = async (rawKey: string, mode: 'gate' | 'renewal') => {
+    const trimmed = rawKey.trim();
+    const setBusy = mode === 'gate' ? setLicenseBusy : setRenewalBusy;
+    const setErr = mode === 'gate' ? setLicenseError : setRenewalError;
+    if (!trimmed) {
+      setErr('License Key ထည့်သွင်းပါ။');
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    try {
+      const nextStatus = await window.footballPos.license.activate(trimmed);
+      if (mode === 'gate') {
+        setLicenseStatus(nextStatus);
+      } else if (nextStatus.valid) {
+        setLicenseStatus(nextStatus);
+      }
+      if (nextStatus.valid) {
+        if (mode === 'gate') setLicenseKeyInput('');
+        else setRenewalKeyInput('');
+        if (!store) await loadAuthorizedApp();
+        if (mode === 'renewal') flash(`License သက်တမ်းတိုးပြီးပါပြီ (သက်တမ်းကုန်ရက်: ${nextStatus.exp ?? '—'})`);
+      } else {
+        setErr(nextStatus.message || 'License Key မမှန်ကန်ပါ။');
+      }
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : 'License activate လုပ်ရာတွင် အမှားရှိနေသည်။');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const recheckLicenseStatus = async () => {
+    setLicenseBusy(true);
+    setLicenseError('');
+    try {
+      const nextStatus = await refreshLicenseStatus();
+      if (nextStatus.valid && !store) await loadAuthorizedApp();
+      else if (!nextStatus.valid && nextStatus.message) setLicenseError(nextStatus.message);
+    } catch (err) {
+      setLicenseError(err instanceof Error ? err.message : 'License ပြန်စစ်ရာတွင် အမှားရှိနေသည်။');
+    } finally {
+      setLicenseBusy(false);
+    }
+  };
   const allTeams = store?.teams ?? []; const teams = allTeams.filter(team => team.bookmaker === activeBookmaker); const matches = store?.matches ?? []; const bets = store?.bets ?? []; const channels = store?.settings.channels ?? []; const enabledChannels = channels.filter(channel => channel.enabled); const activeChannel = channels.find(channel => channel.id === activeBookmaker); const otherChannels = enabledChannels.filter(channel => channel.id !== activeBookmaker); const dayMatches = matches.filter(x => x.date === activeDate && x.bookmaker === activeBookmaker); const dayBets = bets.filter(x => x.date === activeDate && x.bookmaker === activeBookmaker);
   const withActiveTeams = (nextTeams: Team[]) => [...allTeams.filter(team => team.bookmaker !== activeBookmaker), ...nextTeams];
   const bulkDuplicateCodes = useMemo(() => {
@@ -1455,8 +1562,39 @@ export function App() {
   const saveApiKey = async () => {
     if (!apiKeyInput.trim()) return setApiMessage('API key ထည့်ပါ။');
     const saved = await window.footballPos.apiFootball.saveKey(apiKeyInput);
-    setApiKeyInput(''); setApiKeyConfigured(saved);
+    if (saved) {
+      const cfg = await window.footballPos.apiFootball.saveConfig({ source: 'custom' });
+      setFixtureConfig(cfg);
+      setApiKeyConfigured(cfg.configured);
+      fixtureDateCache.current.clear();
+    }
+    setApiKeyInput('');
     setApiMessage(saved ? 'API key ကို operating system ကာကွယ်ထားသော storage တွင် သိမ်းပြီးပါပြီ။' : 'API key ကို လုံခြုံစွာ မသိမ်းနိုင်ပါ။');
+  };
+  const switchFixtureSource = async (source: FixtureApiSource) => {
+    try {
+      const cfg = await window.footballPos.apiFootball.saveConfig({ source });
+      setFixtureConfig(cfg);
+      setApiKeyConfigured(cfg.configured);
+      fixtureDateCache.current.clear();
+      setApiMessage(source === 'server'
+        ? (cfg.effectiveServerUrl ? 'Shared Server Feed စနစ်သို့ ပြောင်းပြီးပါပြီ (Key ထည့်စရာမလိုပါ)။' : 'Shared Server URL ထည့်ပြီး သိမ်းပါ။')
+        : (cfg.hasCustomKey ? 'ကိုယ်ပိုင် API-Football Key စနစ်သို့ ပြောင်းပြီးပါပြီ။' : 'ကိုယ်ပိုင် API-Football Key ထည့်ပြီး သိမ်းပါ။'));
+    } catch (error) {
+      setApiMessage(error instanceof Error ? error.message : 'Setting ပြောင်းမရပါ။');
+    }
+  };
+  const saveServerUrl = async () => {
+    try {
+      const cfg = await window.footballPos.apiFootball.saveConfig({ source: 'server', serverUrl: serverUrlInput });
+      setFixtureConfig(cfg);
+      setServerUrlInput(cfg.serverUrl || cfg.effectiveServerUrl);
+      setApiKeyConfigured(cfg.configured);
+      fixtureDateCache.current.clear();
+      setApiMessage(cfg.effectiveServerUrl ? 'Shared Server URL သိမ်းပြီးပါပြီ။' : 'Shared Server URL ရှင်းပြီးပါပြီ။');
+    } catch (error) {
+      setApiMessage(error instanceof Error ? error.message : 'Server URL မသိမ်းနိုင်ပါ။');
+    }
   };
   const testApi = async () => { setApiMessage('စမ်းသပ်နေသည်…'); const result = await window.footballPos.apiFootball.test(); setApiMessage(result.message); setApiKeyConfigured(result.ok || apiKeyConfigured); };
   const loadFixtureDate = async (date: string, refresh = false) => {
@@ -1562,7 +1700,7 @@ export function App() {
     });
   };
   const linkApiFixture = async (match: Match) => {
-    if (!apiKeyConfigured) return flash('Settings တွင် API-Football key အရင်ထည့်ပါ။');
+    if (!apiKeyConfigured) return flash('Settings → Automation တွင် Shared Server URL သို့မဟုတ် ကိုယ်ပိုင် API-Football key အရင်ချိတ်ဆက်ပါ။');
     try {
       setBulkApiQueue([]);
       await openFixtureForMatch(match);
@@ -1644,7 +1782,7 @@ export function App() {
       }
       if (!apiKeyConfigured) {
         setBulkApiQueue(remaining.map(match => match.id));
-        flash(`${referenceCount ? `အခြား channel reference ဖြင့် ${referenceCount} ပွဲ ချိတ်ပြီးပါပြီ။ ` : ''}ကျန် ${remaining.length} ပွဲအတွက် Settings တွင် API-Football key ထည့်ပါ။`);
+        flash(`${referenceCount ? `အခြား channel reference ဖြင့် ${referenceCount} ပွဲ ချိတ်ပြီးပါပြီ။ ` : ''}ကျန် ${remaining.length} ပွဲအတွက် Settings → Automation တွင် Shared Server URL သို့မဟုတ် API-Football key ထည့်ပါ။`);
         return;
       }
       const dates = [...new Set(remaining.map(match => kickoffLocalDate(match.kickoffAt) || (match.time < '06:00' ? nextDate(match.date) : match.date)))];
@@ -2114,7 +2252,7 @@ export function App() {
     : !automationSettings?.enabled
       ? 'Automation ပိတ်ထားသည်။'
       : !apiKeyConfigured
-        ? 'API key မရှိသေးသောကြောင့် automation မစနိုင်ပါ။'
+        ? 'Shared Server URL သို့မဟုတ် API key မချိတ်ရသေးသောကြောင့် automation မစနိုင်ပါ။'
         : automationWindowActive
           ? `နောက်တစ်ကြိမ် အလိုအလျောက်စစ်ရန် ${countdownLabel(automationSecondsLeft)}`
           : `စစ်ဆေးချိန်ပြင်ပ · Scheduler နိုးရန် ${countdownLabel(automationSecondsLeft)} · API request မသုံးပါ`;
@@ -2124,8 +2262,49 @@ export function App() {
     const visible = fixturePicker.fixtures.filter(fixture => !query || `${fixture.home} ${fixture.away} ${fixture.league}`.toLowerCase().includes(query)).slice(0, 100);
     return <main><section className="card" style={{ maxWidth: '1000px', margin: '30px auto' }}><p className="eyebrow">LINK API FIXTURE</p><h2>Software: {fixturePicker.match.home} vs {fixturePicker.match.away}</h2><p className="muted">စာရင်းရက်: <b>{fixturePicker.match.date}</b> · Default သည် match ၏ actual kickoff date ဖြစ်သည်။ မနက် 06:00 မတိုင်မီပွဲကို နောက်တစ်ရက်အဖြစ် အလိုအလျောက်ရွေးပြီး လိုအပ်လျှင် manual ပြောင်းနိုင်သည်။</p><div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: '12px' }}><label style={{ margin: 0 }}>API fixture ရှာမည့်ရက်<input type="date" value={fixturePicker.searchDate} onChange={e => setFixturePicker({ ...fixturePicker, searchDate: e.target.value })}/></label><button type="button" disabled={fixturePickerLoading} onClick={() => void searchApiFixtureDate()}>{fixturePickerLoading ? 'ရှာနေသည်…' : 'ဤရက်ကို အသစ်ပြန်ယူမည်'}</button><small className="muted">ရက်တစ်ရက်သာ ရှာသဖြင့် ပထမ load သို့မဟုတ် အသစ်ပြန်ယူမှုသည် request 1 ခု။ Cache ရှိသော နောက်ထပ် link သည် request 0 ခု။</small></div><p className="muted">API Match ၏ Home/Away အစဉ်နှင့် Software ၏ ဘယ်/ညာအစဉ်ကို နှိုင်းပြီး ချိတ်နည်းရွေးပါ။ မှားလျှင် result ပြောင်းပြန်ဖြစ်နိုင်သည်။</p><input autoFocus value={fixtureFilter} onChange={e => setFixtureFilter(e.target.value)} placeholder="Loaded list ထဲမှ English team or league name ရှာပါ"/><button type="button" className="secondary" onClick={() => setFixturePicker(null)}>မချိတ်တော့ပါ</button><div className="table-wrap"><table><thead><tr><th>Myanmar Time</th><th>League</th><th>API Match</th><th>Status</th><th>Mapping ရွေးရန်</th></tr></thead><tbody>{visible.map(fixture => <tr key={fixture.id}><td>{new Date(fixture.kickoffAt).toLocaleString('en-GB', { timeZone: 'Asia/Yangon', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</td><td>{fixture.league}</td><td><b>{fixture.home}</b> vs <b>{fixture.away}</b></td><td>{fixture.status}</td><td><button type="button" onClick={() => void chooseApiFixture(fixture, false)}>API အစဉ်အတိုင်း</button><button type="button" className="secondary" onClick={() => void chooseApiFixture(fixture, true)}>ဘယ်/ညာ ပြောင်းချိတ်</button></td></tr>)}{visible.length === 0 && <tr><td colSpan={5} className="empty">ကိုက်ညီသော fixture မတွေ့ပါ။ English အသင်းနာမည် တစ်စိတ်တစ်ပိုင်းဖြင့် ရှာပါ။</td></tr>}</tbody></table></div></section></main>;
   }
+  if (!licenseStatus) return <main className="loading">License စစ်ဆေးနေသည်…</main>;
+  if (!licenseStatus.valid) {
+    const reasonText =
+      licenseStatus.reason === 'missing'
+        ? 'License Key မထည့်သွင်းရသေးပါ။ အောက်ပါ Device ID ကို Admin ထံပေးပို့၍ License Key တောင်းခံပါ။'
+        : licenseStatus.reason === 'expired'
+          ? `License သက်တမ်းကုန်ဆုံးသွားပါပြီ (${licenseStatus.exp ?? '—'})။ သက်တမ်းတိုး License Key အသစ်ထည့်သွင်းပါ။`
+          : licenseStatus.reason === 'wrong_device'
+            ? 'ဤ License Key သည် ဤစက်အတွက် မဟုတ်ပါ။ ဤစက်၏ Device ID ဖြင့် ထုတ်ပေးထားသော Key ကိုသာ ထည့်သွင်းပါ။'
+            : licenseStatus.reason === 'clock_tampered'
+              ? 'စက်၏ နေ့စွဲ/အချိန် (System Clock) နောက်ပြန်ရွှေ့ထားသည်ကို တွေ့ရှိရပါသည်။ နေ့စွဲအမှန်ပြန်ပြင်ပြီး "ပြန်စစ်မည်" ကို နှိပ်ပါ။'
+              : 'License Key မမှန်ကန်ပါ (သို့) ပျက်စီးနေပါသည်။';
+    return <main className="license-gate">
+      <section className="card license-card">
+        <p className="eyebrow">OFFLINE LICENSE ACTIVATION</p>
+        <h1>Football Bet POS</h1>
+        <p className="license-reason-msg">{reasonText}</p>
+        {licenseStatus.message && licenseStatus.message !== reasonText && <p className="muted" style={{ marginTop: 4 }}>{licenseStatus.message}</p>}
+        <div className="license-device-box">
+          <div>
+            <small>YOUR DEVICE ID</small>
+            <code>{licenseStatus.deviceId}</code>
+          </div>
+          <button type="button" className="secondary" onClick={() => void copyDeviceId()}>{deviceIdCopied ? '✓ Copy ပြီးပါပြီ' : '📋 Device ID Copy ယူမည်'}</button>
+        </div>
+        <form className="license-activate-form" onSubmit={e => { e.preventDefault(); void submitLicenseActivation(licenseKeyInput, 'gate'); }}>
+          <label>
+            License Key (FBPOS-...)
+            <textarea rows={3} value={licenseKeyInput} onChange={e => setLicenseKeyInput(e.target.value)} placeholder="Admin ထံမှ ရရှိသော License Key ကို ဤနေရာတွင် Paste ချပါ…" spellCheck={false}/>
+          </label>
+          {licenseError && <div className="license-error-box">{licenseError}</div>}
+          <div className="license-gate-actions">
+            <button type="submit" disabled={licenseBusy}>{licenseBusy ? 'စစ်ဆေးနေသည်…' : '🔓 Activate လုပ်မည်'}</button>
+            <button type="button" className="secondary" disabled={licenseBusy} onClick={() => void recheckLicenseStatus()}>🔄 ပြန်စစ်မည်</button>
+          </div>
+        </form>
+        <p className="muted license-safe-note">မှတ်ချက် — သိမ်းဆည်းထားသော Match နှင့် လောင်းမှတ်တမ်း Data များကို မဖျက်ပါ။ License မှန်ကန်သည်နှင့် ချက်ချင်းပြန်ပေါ်လာပါမည်။</p>
+      </section>
+    </main>;
+  }
   if (!store) return <main className="loading">Football Bet POS ဖွင့်နေသည်…</main>;
-  return <main><header><div><p className="eyebrow">OFFLINE DESKTOP POS</p><h1>Football Bet POS</h1></div><div className="workspace-picker" style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}><div className="day-picker"><label>ဒိုင် / Channel<select value={activeBookmaker} onChange={e => { setActiveBookmaker(e.target.value); resetBetForm(); resetMatchForm(); }}>{enabledChannels.map(channel => <option value={channel.id} key={channel.id}>{channel.name}</option>)}</select></label><small>Match နှင့် လောင်းကြေး သီးခြားထားသည်</small></div><div className="day-picker"><label>အလုပ်လုပ်မည့်ရက်<input type="date" value={activeDate} onChange={e => { setActiveDate(e.target.value); resetBetForm(); resetMatchForm(); }}/></label><small>ရက်ပြောင်းလျှင် စာရင်းများ မပေါင်းပါ</small></div></div><nav>{([['matches','Matches & Rules'],['ledger','လောင်းမှတ်တမ်း'],['report','Daily Report'],['analytics','Analytics'],['settings','Settings']] as const).map(([id, text]) => <button key={id} className={page === id ? 'active' : ''} onClick={() => setPage(id)}>{text}</button>)}</nav></header>{notice && <div className="notice">{notice}</div>}<div className="page-content">
+  const showExpiryWarning = typeof licenseStatus.daysLeft === 'number' && licenseStatus.daysLeft <= 7;
+  return <main><header><div><p className="eyebrow">OFFLINE DESKTOP POS</p><h1>Football Bet POS</h1></div><div className="workspace-picker" style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}><div className="day-picker"><label>ဒိုင် / Channel<select value={activeBookmaker} onChange={e => { setActiveBookmaker(e.target.value); resetBetForm(); resetMatchForm(); }}>{enabledChannels.map(channel => <option value={channel.id} key={channel.id}>{channel.name}</option>)}</select></label><small>Match နှင့် လောင်းကြေး သီးခြားထားသည်</small></div><div className="day-picker"><label>အလုပ်လုပ်မည့်ရက်<input type="date" value={activeDate} onChange={e => { setActiveDate(e.target.value); resetBetForm(); resetMatchForm(); }}/></label><small>ရက်ပြောင်းလျှင် စာရင်းများ မပေါင်းပါ</small></div></div><nav>{([['matches','Matches & Rules'],['ledger','လောင်းမှတ်တမ်း'],['report','Daily Report'],['analytics','Analytics'],['settings','Settings']] as const).map(([id, text]) => <button key={id} className={page === id ? 'active' : ''} onClick={() => setPage(id)}>{text}</button>)}</nav></header>{showExpiryWarning && <div className="license-warning-banner"><span>⚠️ License သက်တမ်း {licenseStatus.daysLeft === 0 ? 'ယနေ့ ကုန်ဆုံးပါမည်' : `${licenseStatus.daysLeft} ရက်သာ ကျန်တော့သည်`} (သက်တမ်းကုန်ရက်: {licenseStatus.exp ?? '—'})</span><button type="button" className="secondary" onClick={() => { setPage('settings'); setSettingsTab('general'); }}>သက်တမ်းတိုးရန် →</button></div>}{notice && <div className="notice">{notice}</div>}<div className="page-content">
   {page === 'matches' && <section className="grid"><article className="card form-card"><h2>Match အသစ်နှင့် Rule သတ်မှတ်ရန်</h2><p className="muted">{activeDate} အတွက် match ထည့်နေသည်။ အသင်းများကို Settings → Team list မှာ အရင်သတ်မှတ်ပြီး short code ဖြင့် Quick Entry သုံးနိုင်သည်။</p>{teams.length === 0 && <div className="team-warning">Team list မရှိသေးပါ။ Settings မှာ အသင်းနှင့် short code အရင်ထည့်ပါ။</div>}<form onSubmit={addMatch}><div className="form-grid"><label>Time<input type="time" value={matchForm.time} onChange={e => setMatchForm({ ...matchForm, time: e.target.value })}/></label><TeamSelect label="ဘယ်အသင်း" value={matchForm.home} teams={teams} onChange={home => setMatchForm({ ...matchForm, home })}/><TeamSelect label="ညာအသင်း" value={matchForm.away} teams={teams} onChange={away => setMatchForm({ ...matchForm, away })}/></div>{matchForm.rules.map((rule, index) => <div className="rule-box" key={rule.id}><div className="rule-head"><b>{index + 1}. Flexible rule</b>{matchForm.rules.length > 1 && <button type="button" className="link danger" onClick={() => setMatchForm({ ...matchForm, rules: matchForm.rules.filter(x => x.id !== rule.id) })}>ဖျက်</button>}</div><RuleEditor rule={rule} home={matchForm.home} away={matchForm.away} onChange={next => setMatchForm({ ...matchForm, rules: matchForm.rules.map(x => x.id === rule.id ? next : x) })}/></div>)}<button type="button" className="secondary" onClick={() => setMatchForm({ ...matchForm, rules: [...matchForm.rules, defaultRule('body')] })}>+ Rule ထပ်ထည့်</button><button type="submit">Match သိမ်းမည်</button></form></article><article className="card scroll-list-card"><div className="match-list-head"><h2>{activeDate} Match များ</h2>{otherChannels.length > 0 && <button type="button" className="secondary compact-clone-btn" disabled={dayMatches.length === 0} onClick={openCloneModal}>📤 Channel များသို့ ကူးမည်</button>}</div>{renderQuickRuleBox(true)}<div className="match-list-toolbar"><div className="match-list-search"><input value={matchListSearch} onChange={e => setMatchListSearch(e.target.value)} placeholder="🔍 Team name/code, time, league သို့ rule code ရှာရန်"/>{matchListSearch && <button type="button" className="link" onClick={() => setMatchListSearch('')}>ရှင်းမည်</button>}</div><span>{visibleMatchCards.length} / {dayMatches.length} ပွဲ</span></div><div className="card-scroll">{dayMatches.length === 0 ? <p className="muted">ဤရက်အတွက် Match မရှိသေးပါ။ ရက်ဟောင်း data မပေါင်းပါ။</p> : visibleMatchCards.length === 0 ? <p className="empty">“{matchListSearch}” နှင့်ကိုက်ညီသော Match မတွေ့ပါ။</p> : visibleMatchCards.map(m => <MatchCard key={m.id} match={m} onSave={saveResult}/>)}</div></article></section>}
   {page === 'ledger' && (
     <section className="grid">
@@ -2361,7 +2540,7 @@ export function App() {
     <button type="button" className={settingsTab === 'voice' ? 'selected' : ''} onClick={() => setSettingsTab('voice')}>🔊 Voice</button>
     <button type="button" className={settingsTab === 'automation' ? 'selected' : ''} onClick={() => setSettingsTab('automation')}>🌙 Automation</button>
   </nav>}
-  {page === 'settings' && settingsTab === 'general' && <div className="settings-card-stack"><section className="card appearance-card"><p className="eyebrow">APPEARANCE</p><h2>App Theme</h2><p className="muted">ညပိုင်းအသုံးပြုရာတွင် မျက်စိမစူးစေရန် Dark theme သို့ပြောင်းနိုင်သည်။ PDF report များသည် print ထုတ်ရန် Light ပုံစံအတိုင်းရှိမည်။</p><div className="theme-toggle" role="group" aria-label="App theme"><button type="button" className={store.settings.theme === 'light' ? 'selected' : ''} onClick={() => void save({ ...store, settings: { ...store.settings, theme: 'light' } })}>☀️ Light</button><button type="button" className={store.settings.theme === 'dark' ? 'selected' : ''} onClick={() => void save({ ...store, settings: { ...store.settings, theme: 'dark' } })}>🌙 Dark</button></div></section><section className="card channel-management-card"><p className="eyebrow">CHANNEL MANAGEMENT</p><h2>ဒိုင် / Channel များ</h2><p className="muted">Channel တစ်ခုစီ၏ team list၊ match၊ လောင်းမှတ်တမ်း၊ commission နှင့် PDF သီးခြားဖြစ်သည်။ API key၊ automation schedule နှင့် Viber destination ကို အားလုံးမျှဝေသုံးသည်။</p><div className="channel-list">{channels.map(channel => <div className={channel.enabled ? '' : 'disabled'} key={channel.id}><span className="channel-status-dot"/><input key={`${channel.id}:${channel.name}`} defaultValue={channel.name} aria-label={`${channel.name} name`} onBlur={e => void renameChannel(channel, e.target.value)}/><small>{getChannelSettings(store, channel.id).mode === 'direct' ? 'Direct commission' : 'Summary / Messenger commission'}</small><button type="button" className="secondary" disabled={channel.id === activeBookmaker} onClick={() => void toggleChannel(channel)}>{channel.enabled ? 'Disable' : 'Enable'}</button></div>)}</div><form className="add-channel-form" onSubmit={addChannel}><label>Channel အသစ်<input value={newChannelName} onChange={e => setNewChannelName(e.target.value)} placeholder="ဥပမာ Channel 5"/></label><label>Commission Rule<select value={newChannelMode} onChange={e => setNewChannelMode(e.target.value as 'direct' | 'summary')}><option value="direct">Direct Rule (Win ဖြတ် / Lose ပြန်ပေး)</option><option value="summary">Summary Rule (Gross WIN / Turnover Com)</option></select></label><button type="submit">+ Channel ထည့်မည်</button></form><p className="muted">Channel အသစ်ထည့်စဉ် Commission Rule ကို ရွေးချယ်နိုင်သလို Report & Data Settings မှာလည်း အချိန်မရွေး ပြောင်းလဲနိုင်ပါသည်။</p></section></div>}
+  {page === 'settings' && settingsTab === 'general' && <div className="settings-card-stack"><section className="card appearance-card"><p className="eyebrow">APPEARANCE</p><h2>App Theme</h2><p className="muted">ညပိုင်းအသုံးပြုရာတွင် မျက်စိမစူးစေရန် Dark theme သို့ပြောင်းနိုင်သည်။ PDF report များသည် print ထုတ်ရန် Light ပုံစံအတိုင်းရှိမည်။</p><div className="theme-toggle" role="group" aria-label="App theme"><button type="button" className={store.settings.theme === 'light' ? 'selected' : ''} onClick={() => void save({ ...store, settings: { ...store.settings, theme: 'light' } })}>☀️ Light</button><button type="button" className={store.settings.theme === 'dark' ? 'selected' : ''} onClick={() => void save({ ...store, settings: { ...store.settings, theme: 'dark' } })}>🌙 Dark</button></div></section><section className="card license-settings-card"><p className="eyebrow">LICENSE & DEVICE</p><h2>License အခြေအနေ</h2><p className="muted">Offline Device-locked License ဖြစ်သည်။ သက်တမ်းတိုးလိုပါက အောက်ပါ Device ID ကို Admin ထံပေးပို့၍ Key အသစ်တောင်းခံနိုင်ပါသည်။</p><div className="license-meta-grid"><div><small>Device ID</small><div className="license-device-inline"><code>{licenseStatus.deviceId}</code><button type="button" className="secondary" onClick={() => void copyDeviceId()}>{deviceIdCopied ? '✓ Copied' : 'Copy'}</button></div></div><div><small>အခြေအနေ</small><strong className="license-active-pill">Active · {licenseStatus.daysLeft ?? 0} ရက်ကျန်</strong></div><div><small>သက်တမ်းကုန်ရက်</small><strong>{licenseStatus.exp ?? '—'}</strong></div>{licenseStatus.note && <div><small>မှတ်ချက် / အမည်</small><strong>{licenseStatus.note}</strong></div>}</div><form className="license-renewal-form" onSubmit={e => { e.preventDefault(); void submitLicenseActivation(renewalKeyInput, 'renewal'); }}><label>သက်တမ်းတိုး License Key အသစ် (FBPOS-...)<input value={renewalKeyInput} onChange={e => setRenewalKeyInput(e.target.value)} placeholder="Key အသစ်ထည့်ပြီး သက်တမ်းတိုးနိုင်သည်" spellCheck={false}/></label>{renewalError && <div className="license-error-box">{renewalError}</div>}<button type="submit" disabled={renewalBusy}>{renewalBusy ? 'စစ်ဆေးနေသည်…' : '🔄 License သက်တမ်းတိုးမည်'}</button></form></section><section className="card channel-management-card"><p className="eyebrow">CHANNEL MANAGEMENT</p><h2>ဒိုင် / Channel များ</h2><p className="muted">Channel တစ်ခုစီ၏ team list၊ match၊ လောင်းမှတ်တမ်း၊ commission နှင့် PDF သီးခြားဖြစ်သည်။ API key၊ automation schedule နှင့် Viber destination ကို အားလုံးမျှဝေသုံးသည်။</p><div className="channel-list">{channels.map(channel => <div className={channel.enabled ? '' : 'disabled'} key={channel.id}><span className="channel-status-dot"/><input key={`${channel.id}:${channel.name}`} defaultValue={channel.name} aria-label={`${channel.name} name`} onBlur={e => void renameChannel(channel, e.target.value)}/><small>{getChannelSettings(store, channel.id).mode === 'direct' ? 'Direct commission' : 'Summary / Messenger commission'}</small><button type="button" className="secondary" disabled={channel.id === activeBookmaker} onClick={() => void toggleChannel(channel)}>{channel.enabled ? 'Disable' : 'Enable'}</button></div>)}</div><form className="add-channel-form" onSubmit={addChannel}><label>Channel အသစ်<input value={newChannelName} onChange={e => setNewChannelName(e.target.value)} placeholder="ဥပမာ Channel 5"/></label><label>Commission Rule<select value={newChannelMode} onChange={e => setNewChannelMode(e.target.value as 'direct' | 'summary')}><option value="direct">Direct Rule (Win ဖြတ် / Lose ပြန်ပေး)</option><option value="summary">Summary Rule (Gross WIN / Turnover Com)</option></select></label><button type="submit">+ Channel ထည့်မည်</button></form><p className="muted">Channel အသစ်ထည့်စဉ် Commission Rule ကို ရွေးချယ်နိုင်သလို Report & Data Settings မှာလည်း အချိန်မရွေး ပြောင်းလဲနိုင်ပါသည်။</p></section></div>}
   {page === 'settings' && settingsTab === 'voice' && <section className="card voice-confirmation-card settings-tab-card">
     <p className="eyebrow">VOICE CONFIRMATION</p>
     <h2>လောင်းမှတ်တမ်း အသံဖြင့်အတည်ပြုရန်</h2>
@@ -2380,7 +2559,15 @@ export function App() {
       </div>;
     })}</div>
   </section>}
-  {page === 'settings' && settingsTab === 'automation' && <div className="settings-card-stack"><section className="card"><p className="eyebrow">OVERNIGHT AUTOMATION</p><h2>API-Football Result Automation</h2><p className="muted">API key ကို encrypted storage တွင်သိမ်းသည်။ Project file နှင့် report များထဲ မထည့်ပါ။ Automation ဖွင့်ထားစဉ် computer နှင့် display ကို app က အိပ်မသွားအောင် ထိန်းထားမည်။ Laptop ကို charger ချိတ်၊ lid ဖွင့်ပြီး manually lock မလုပ်ပါနှင့်။</p><label>API Key<input type="password" autoComplete="off" value={apiKeyInput} onChange={e => setApiKeyInput(e.target.value)} placeholder={apiKeyConfigured ? 'Key သိမ်းပြီးသား — အသစ်ပြောင်းရန်သာ ထည့်ပါ' : 'API-Football key ထည့်ပါ'}/></label><button type="button" onClick={() => void saveApiKey()}>Key လုံခြုံစွာသိမ်းမည်</button><button type="button" className="secondary" onClick={() => void testApi()}>Connection စမ်းမည်</button>{apiMessage && <p className="muted">{apiMessage}</p>}<label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.automation.enabled} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, enabled: e.target.checked } } })}/> ညပိုင်း result အလိုအလျောက်စစ်မည် · Computer/display awake ထားမည်</label><div className="form-grid"><label>စစ်ဆေးချိန်မှ<input type="time" value={store.settings.automation.windowStart} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowStart: e.target.value } } })}/></label><label>စစ်ဆေးချိန်အထိ<input type="time" value={store.settings.automation.windowEnd} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowEnd: e.target.value } } })}/></label><label>မိနစ်ခြား<input type="number" min="5" max="60" value={store.settings.automation.pollMinutes} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, pollMinutes: Math.max(5, Number(e.target.value) || 10) } } })}/></label></div><button type="button" disabled={automationBusy} onClick={() => void checkApiResults(true)}>{automationBusy ? 'စစ်ဆေးနေသည်…' : 'Result ယခုစစ်မည်'}</button><div className={`automation-status ${automationWindowActive ? 'active' : ''}`}><span className="automation-dot"/><div><b>{automationStatus}</b>{automationSettings?.enabled && <small>Computer/display awake · Myanmar time window {automationSettings.windowStart}–{automationSettings.windowEnd} · {automationSettings.pollMinutes} မိနစ်ခြား</small>}</div></div></section>
+  {page === 'settings' && settingsTab === 'automation' && <div className="settings-card-stack"><section className="card"><p className="eyebrow">OVERNIGHT AUTOMATION</p><h2>Fixture &amp; Result API Connection</h2><p className="muted">Admin Shared Server Feed သုံးပါက User များ API-Football key ထည့်စရာမလိုဘဲ Server cache မှတစ်ဆင့် မျှဝေသုံးနိုင်သည် (Quota အများကြီး သက်သာသည်)။ ကိုယ်ပိုင် API Key သုံးလိုပါကလည်း ပြောင်းသုံးနိုင်သည်။</p><div className="theme-toggle" role="group" aria-label="Fixture API source" style={{ marginBottom: '12px' }}><button type="button" className={(fixtureConfig?.source ?? 'server') === 'server' ? 'selected' : ''} onClick={() => void switchFixtureSource('server')}>☁️ Shared Server Feed (Default)</button><button type="button" className={fixtureConfig?.source === 'custom' ? 'selected' : ''} onClick={() => void switchFixtureSource('custom')}>🔑 Own API-Football Key</button></div>{(fixtureConfig?.source ?? 'server') === 'server' ? <>
+    <label>Shared Fixture Server URL<input type="url" value={serverUrlInput} onChange={e => setServerUrlInput(e.target.value)} placeholder="https://your-admin.vercel.app"/></label>
+    <button type="button" onClick={() => void saveServerUrl()}>Server URL သိမ်းမည်</button>
+    <button type="button" className="secondary" onClick={() => void testApi()}>Connection စမ်းမည်</button>
+  </> : <>
+    <label>API Key (Own Key)<input type="password" autoComplete="off" value={apiKeyInput} onChange={e => setApiKeyInput(e.target.value)} placeholder={fixtureConfig?.hasCustomKey ? 'Key သိမ်းပြီးသား — အသစ်ပြောင်းရန်သာ ထည့်ပါ' : 'API-Football key ထည့်ပါ'}/></label>
+    <button type="button" onClick={() => void saveApiKey()}>Key လုံခြုံစွာသိမ်းမည်</button>
+    <button type="button" className="secondary" onClick={() => void testApi()}>Connection စမ်းမည်</button>
+  </>}{!apiMessage && (fixtureConfig?.source ?? 'server') === 'server' && fixtureConfig?.effectiveServerUrl && <p className="muted" style={{ color: '#1b5e36' }}>✓ Built-in Shared Server ချိတ်ဆက်ပြီးသားဖြစ်သည် ({fixtureConfig.effectiveServerUrl}) — User မှ ထပ်ထည့်စရာမလိုပါ။</p>}{apiMessage && <p className="muted">{apiMessage}</p>}<label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.automation.enabled} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, enabled: e.target.checked } } })}/> ညပိုင်း result အလိုအလျောက်စစ်မည် · Computer/display awake ထားမည်</label><div className="form-grid"><label>စစ်ဆေးချိန်မှ<input type="time" value={store.settings.automation.windowStart} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowStart: e.target.value } } })}/></label><label>စစ်ဆေးချိန်အထိ<input type="time" value={store.settings.automation.windowEnd} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowEnd: e.target.value } } })}/></label><label>မိနစ်ခြား<input type="number" min="5" max="60" value={store.settings.automation.pollMinutes} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, pollMinutes: Math.max(5, Number(e.target.value) || 10) } } })}/></label></div><button type="button" disabled={automationBusy} onClick={() => void checkApiResults(true)}>{automationBusy ? 'စစ်ဆေးနေသည်…' : 'Result ယခုစစ်မည်'}</button><div className={`automation-status ${automationWindowActive ? 'active' : ''}`}><span className="automation-dot"/><div><b>{automationStatus}</b>{automationSettings?.enabled && <small>Computer/display awake · Myanmar time window {automationSettings.windowStart}–{automationSettings.windowEnd} · {automationSettings.pollMinutes} မိနစ်ခြား</small>}</div></div></section>
   <section className="card viber-delivery-card"><p className="eyebrow">VIBER AUTO DELIVERY</p><h2>PDF ကို Viber Group သို့ပို့ရန်</h2><p className="muted">ပို့မည့်အချိန်တွင် configured group name ကို Viber conversation search ဖြင့်ရှာပြီး ရွေးပါမည်။ Accounting date တစ်ရက်တွင် ရွေးထားသော channel များ၌ data ရှိပါက အဆိုပါ report အားလုံး ready ဖြစ်သည်အထိစောင့်ပြီး PDF များကို တစ်ဆက်တည်းပို့မည်။</p><label>Viber Group Name<input value={store.settings.viberDelivery.groupName} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, groupName: e.target.value } } })} placeholder="ဥပမာ ဒိုင် gp စစ် test"/></label><button type="button" className="secondary" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void testViberGroupSelection()}>{viberSendBusy ? 'Viber ကိုစစ်နေသည်…' : 'Configured Group ကို ရှာဖွင့် စမ်းမည်'}</button><label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.viberDelivery.autoSend} disabled={!store.settings.viberDelivery.groupName.trim()} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, autoSend: e.target.checked } } })}/> PDF ထွက်ပြီးလျှင် ဤ Viber group သို့ အလိုအလျောက်ပို့မည်</label><div className="viber-channel-selector"><div className="viber-channel-selector-title">Viber သို့ အလိုအလျောက် ပို့မည့် ဒိုင် / Channel များ:</div><div className="viber-channel-chips">{enabledChannels.map(channel => { const currentTargets = store.settings.viberDelivery.targetChannels ?? enabledChannels.map(c => c.id); const isChecked = currentTargets.includes(channel.id); return <label key={channel.id} className={`viber-channel-chip ${isChecked ? 'active' : ''}`}><input type="checkbox" checked={isChecked} onChange={e => { const next = e.target.checked ? [...new Set([...currentTargets, channel.id])] : currentTargets.filter(id => id !== channel.id); void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, targetChannels: next } } }); }}/><span>{channel.name}</span></label>; })}</div><small className="viber-channel-hint">အမှန်ခြစ်ထားသော Channel များ၏ ပွဲများပြီးပါက Viber group သို့ အလိုအလျောက် ပို့မည်။ (အခြား Channel များကို စောင့်ဆိုင်းမည်မဟုတ်ပါ)</small></div><button type="button" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void sendCurrentReportToViber()}>{viberSendBusy ? 'Viber သို့ပို့နေသည်…' : `လက်ရှိ ${activeChannel?.name ?? activeBookmaker} Report PDF ကို Test ပို့မည်`}</button>{store.settings.viberDelivery.lastMessage && <div className={`automation-status ${store.settings.viberDelivery.lastStatus === 'sent' ? 'active' : ''}`}><span className="automation-dot"/><div><b>{store.settings.viberDelivery.lastMessage}</b>{store.settings.viberDelivery.lastSentAt && <small>{new Date(store.settings.viberDelivery.lastSentAt).toLocaleString('en-GB', { timeZone: 'Asia/Yangon' })}</small>}</div></div>}<p className="muted">App နှင့် Viber ကိုဖွင့်ထားရမည်။ Group name ကို အခြား chat နှင့် မတူအောင် unique ဖြစ်စေပါ။ ရှာဖွေရွေးချယ်မှု မအောင်မြင်လျှင် PDF မပို့ဘဲ နောက် interval တွင် retry လုပ်သည်။ ပို့ပြီးသော date/channel ကို ထပ်မပို့ပါ။</p></section></div>}
   {page === 'settings' && settingsTab === 'report' && <section className="card settings-tab-card"><p className="eyebrow">CURRENT DATE DATA</p><h2>{activeDate} · {activeChannel?.name ?? activeBookmaker}</h2><p className="muted">Match {dayMatches.length} ပွဲနှင့် လောင်းမှတ်တမ်း {dayBets.length} ခုကို ရွေးထားသော channel သို့ ရွှေ့နိုင်သည်၊ သို့မဟုတ် မူရင်းကိုထားပြီး copy ကူးနိုင်သည်။</p><label className="transfer-destination">ပို့မည့် Channel<select value={transferDestination} onChange={e => setTransferDestination(e.target.value)}>{otherChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</select></label><button type="button" disabled={!transferDestination} onClick={() => void transferDayData('move')}>ရွေးထားသော Channel သို့ ရွှေ့မည်</button><button type="button" className="secondary" disabled={!transferDestination} onClick={() => void transferDayData('copy')}>မူရင်းထားပြီး Copy ကူးမည်</button></section>}
   {page === 'settings' && settingsTab === 'report' && <section className="card settings-tab-card transfer-file-card"><p className="eyebrow">DEVICE TRANSFER</p><h2>.fbpos Import / Export</h2><p className="muted">လက်ရှိရွေးထားသော <b>{activeChannel?.name ?? activeBookmaker}</b> · <b>{activeDate}</b> data ကို transfer လုပ်သည်။ Commission၊ voice files၊ API key၊ automation နှင့် Viber setting မပါပါ။</p><button type="button" disabled={transferBusy || (!dayMatches.length && !dayBets.length)} onClick={() => void exportTransferFile()}>{transferBusy ? 'လုပ်ဆောင်နေသည်…' : '⬆ .fbpos Export'}</button><button type="button" className="secondary" disabled={transferBusy} onClick={() => void chooseTransferFile()}>{transferBusy ? 'ဖတ်နေသည်…' : '⬇ .fbpos Import ရွေးမည်'}</button>{transferPreview && <div className="transfer-preview"><div className="transfer-preview-head"><b>Import Preview</b><span>Target: {activeChannel?.name ?? activeBookmaker} · {activeDate}</span></div>{transferPreview.packageData.sourceDate !== activeDate && <div className="transfer-date-warning">မူရင်းရက် {transferPreview.packageData.sourceDate} ကို ရွေးထားသော {activeDate} သို့ ပြောင်းထည့်မည်။</div>}<div className="transfer-counts"><span>Teams <b>{transferPreview.teamPlans.filter(plan => !plan.existing).length} new</b> / {transferPreview.teamPlans.filter(plan => plan.existing).length} existing</span><span>Matches <b>{transferPreview.newMatches} new</b> / {transferPreview.duplicateMatches} duplicate</span><span>Records <b>{transferPreview.newBets} new</b> / {transferPreview.duplicateBets} duplicate</span></div>{transferPreview.teamPlans.some(plan => !plan.existing) && <div className="transfer-team-codes"><b>အသစ်ထည့်မည့် Team short codes</b>{transferPreview.teamPlans.filter(plan => !plan.existing).map(plan => <label key={plan.source.id}><span>{plan.source.name}</span><input value={plan.code} maxLength={12} onChange={e => updateImportTeamCode(plan.source.id, e.target.value)}/></label>)}</div>}<div className="transfer-preview-actions"><button type="button" className="secondary" onClick={() => setTransferPreview(null)}>မလုပ်တော့ပါ</button><button type="button" disabled={transferBusy} onClick={() => void confirmTransferImport()}>Backup ယူပြီး Import မည်</button></div></div>}</section>}

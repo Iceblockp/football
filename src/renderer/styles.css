@@ -306,6 +306,40 @@ main>.card{min-height:0;overflow:auto}
 :root[data-theme="dark"] .analytics-group-total-row td{background:#1b2a20;border-top-color:#3a5241;border-bottom-color:#4a6853}
 .compact-export-btn{margin:0;padding:7px 12px;font-size:12px;white-space:nowrap}
 .compact-export-btn:disabled{opacity:.5;cursor:not-allowed}
+.license-gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.license-card{width:100%;max-width:560px;padding:28px;border:1px solid #d5ded0;box-shadow:0 16px 40px rgba(24,39,29,.08)}
+.license-card h1{margin:4px 0 8px;font-size:26px}
+.license-reason-msg{margin:8px 0 14px;padding:12px 14px;border-radius:10px;background:#fff8eb;border:1px solid #f0d7a8;color:#7a4b0b;font-size:13px;line-height:1.55}
+.license-device-box{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;background:#f4f7f2;border:1px solid #dce5d7;margin-bottom:14px;flex-wrap:wrap}
+.license-device-box small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;color:#5c6b5d;margin-bottom:4px}
+.license-device-box code{font-size:16px;font-weight:800;letter-spacing:.04em;color:#1b4332}
+.license-device-box button{margin:0}
+.license-activate-form textarea{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;resize:vertical}
+.license-error-box{margin:8px 0;padding:10px 12px;border-radius:8px;background:#fff1f1;border:1px solid #f2bcbc;color:#a52828;font-size:13px}
+.license-gate-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.license-gate-actions button{margin:0}
+.license-safe-note{margin:14px 0 0;font-size:12px;line-height:1.5}
+.license-warning-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;border-radius:10px;background:#fff8eb;border:1px solid #ecc984;color:#7a4b0b;font-size:13px;font-weight:600}
+.license-warning-banner button{margin:0;padding:6px 12px;font-size:12px}
+.license-meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:14px 0;padding:12px;border-radius:10px;background:#f6f8f4;border:1px solid #dfe7da}
+.license-meta-grid small{display:block;font-size:11px;color:#5c6b5d;margin-bottom:4px}
+.license-device-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.license-device-inline code{font-size:13px;font-weight:700;color:#1b4332}
+.license-device-inline button{margin:0;padding:4px 9px;font-size:11px}
+.license-active-pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#e1f3e6;color:#1b5e36;font-size:12px}
+.license-renewal-form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.license-renewal-form button{align-self:flex-start;margin:0}
+:root[data-theme="dark"] .license-card{border-color:#2e3d33;box-shadow:0 16px 40px rgba(0,0,0,.35)}
+:root[data-theme="dark"] .license-reason-msg,
+:root[data-theme="dark"] .license-warning-banner{background:#2d2412;border-color:#6b5221;color:#f5cf87}
+:root[data-theme="dark"] .license-device-box,
+:root[data-theme="dark"] .license-meta-grid{background:#18201b;border-color:#2e3d33}
+:root[data-theme="dark"] .license-device-box small,
+:root[data-theme="dark"] .license-meta-grid small{color:#9ab09f}
+:root[data-theme="dark"] .license-device-box code,
+:root[data-theme="dark"] .license-device-inline code{color:#7ee0a0}
+:root[data-theme="dark"] .license-error-box{background:#311818;border-color:#6e2c2c;color:#f7a4a4}
+:root[data-theme="dark"] .license-active-pill{background:#1d3b27;color:#8ae6aa}
 
 
 

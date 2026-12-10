@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopApi } from '../shared/models';
 
 const api: DesktopApi = {
+  license: {
+    status: () => ipcRenderer.invoke('license:status'),
+    activate: (key) => ipcRenderer.invoke('license:activate', key),
+  },
   data: {
     load: () => ipcRenderer.invoke('data:load'),
     save: (store) => ipcRenderer.invoke('data:save', store),
@@ -17,6 +21,8 @@ const api: DesktopApi = {
   apiFootball: {
     hasKey: () => ipcRenderer.invoke('api-football:has-key'),
     saveKey: (key) => ipcRenderer.invoke('api-football:save-key', key),
+    getConfig: () => ipcRenderer.invoke('api-football:get-config'),
+    saveConfig: (config) => ipcRenderer.invoke('api-football:save-config', config),
     test: () => ipcRenderer.invoke('api-football:test'),
     fixturesByDate: (date) => ipcRenderer.invoke('api-football:fixtures-date', date),
   },
