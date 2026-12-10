@@ -62,6 +62,17 @@ const uniqueImportCode = (requested: string, used: Set<string>) => {
   while (used.has(candidate)) candidate = `${base}${suffix++}`;
   used.add(candidate); return candidate;
 };
+const suggestApiShortCode = (apiName: string, used: Set<string>) => {
+  const words = apiName.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  let raw = 'tm';
+  if (words.length >= 2) {
+    raw = words.map(w => w[0]).join('').slice(0, 4);
+    if (raw.length < 2) raw = `${words[0].slice(0, 2)}${words[1]?.[0] ?? ''}`;
+  } else if (words.length === 1) {
+    raw = words[0].slice(0, 3);
+  }
+  return uniqueImportCode(raw || 'tm', used);
+};
 const ruleFromCode = (market: Market, code: string, customAliases?: Record<string, CustomRuleAlias>): Rule => {
   const parsed = parseMyanmarOdds(code, customAliases);
   if (!parsed) throw new Error(`Invalid ${market === 'body' ? 'BD' : 'O/U'} rule: ${code}`);
@@ -509,11 +520,12 @@ export function App() {
   const [newChannelName, setNewChannelName] = useState('');
   const [newChannelMode, setNewChannelMode] = useState<'direct' | 'summary'>('direct');
   const [matchForm, setMatchForm] = useState({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] as Rule[] }); const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
-  const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editingBetId, setEditingBetId] = useState<string | null>(null); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntryMode, setQuickEntryMode] = useState<'bet' | 'rule'>('bet'); const [quickEntry, setQuickEntry] = useState(''); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [quickRuleInput, setQuickRuleInput] = useState(''); const [quickRuleCandidates, setQuickRuleCandidates] = useState<{ request: QuickRuleRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
+  const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editBetDraft, setEditBetDraft] = useState<(typeof betForm & { betId: string }) | null>(null); const [editMatchSearch, setEditMatchSearch] = useState(''); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntryMode, setQuickEntryMode] = useState<'bet' | 'manual'>('bet'); const [quickEntry, setQuickEntry] = useState(''); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [quickRuleInput, setQuickRuleInput] = useState(''); const [quickRuleCandidates, setQuickRuleCandidates] = useState<{ request: QuickRuleRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState(''); const [apiKeyConfigured, setApiKeyConfigured] = useState(false); const [fixtureConfig, setFixtureConfig] = useState<FixtureApiConfig | null>(null); const [serverUrlInput, setServerUrlInput] = useState(''); const [apiMessage, setApiMessage] = useState(''); const [automationBusy, setAutomationBusy] = useState(false); const [nextAutomationCheckAt, setNextAutomationCheckAt] = useState<number | null>(null); const [automationClock, setAutomationClock] = useState(Date.now()); const [viberSendBusy, setViberSendBusy] = useState(false);
   const [fixturePicker, setFixturePicker] = useState<{ match: Match; fixtures: ApiFixture[]; searchDate: string } | null>(null); const [fixtureFilter, setFixtureFilter] = useState(''); const [fixturePickerLoading, setFixturePickerLoading] = useState(false); const [fixtureApplyAllChannels, setFixtureApplyAllChannels] = useState(true);
+  const [apiImportModalOpen, setApiImportModalOpen] = useState(false); const [apiImportStep, setApiImportStep] = useState<'select' | 'rules'>('select'); const [apiImportLoading, setApiImportLoading] = useState(false); const [apiImportFixtures, setApiImportFixtures] = useState<ApiFixture[]>([]); const [apiImportPool, setApiImportPool] = useState<Record<number, ApiFixture>>({}); const [apiImportSearch, setApiImportSearch] = useState(''); const [apiImportLeague, setApiImportLeague] = useState('ALL'); const [apiImportRangeMode, setApiImportRangeMode] = useState<'night_window' | 'active_day' | 'tomorrow' | 'custom'>('night_window'); const [apiImportCustomDate, setApiImportCustomDate] = useState(''); const [apiImportUpcomingOnly, setApiImportUpcomingOnly] = useState(false); const [apiImportSelectedIds, setApiImportSelectedIds] = useState<number[]>([]); const [apiImportSwappedIds, setApiImportSwappedIds] = useState<Record<number, boolean>>({}); const [apiImportDrafts, setApiImportDrafts] = useState<Record<number, { bdCode: string; ouCode: string; bodyBaseSide: BodyBaseSide; provisional: boolean }>>({}); const [apiImportTargets, setApiImportTargets] = useState<string[] | null>(null); const [apiImportBdCode, setApiImportBdCode] = useState('1+80'); const [apiImportOuCode, setApiImportOuCode] = useState('2-60'); const [apiImportProvisional, setApiImportProvisional] = useState(true); const [apiImportError, setApiImportError] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false); const [bulkModalOpen, setBulkModalOpen] = useState(false); const [bulkJson, setBulkJson] = useState(''); const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null); const [bulkError, setBulkError] = useState(''); const [bulkTargetChannels, setBulkTargetChannels] = useState<string[] | null>(null); const [bulkApiQueue, setBulkApiQueue] = useState<string[]>([]); const [bulkApiBusy, setBulkApiBusy] = useState(false);
-  const [quickTeamModalOpen, setQuickTeamModalOpen] = useState(false); const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [quickTeamModalOpen, setQuickTeamModalOpen] = useState(false); const [matchFormModalOpen, setMatchFormModalOpen] = useState(false); const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const [unknownRulePrompt, setUnknownRulePrompt] = useState<{
     match: Match;
     request: QuickRuleRequest;
@@ -692,11 +704,6 @@ export function App() {
     if (!query) return teams;
     return teams.filter(team => `${team.name} ${team.code} ${team.voiceName ?? ''} ${team.apiName ?? ''}`.toLowerCase().includes(query));
   }, [teams, teamSearch]);
-  const filteredDayMatches = useMemo(() => {
-    if (!matchSearch.trim()) return dayMatches;
-    const q = matchSearch.toLowerCase();
-    return dayMatches.filter(m => m.home.toLowerCase().includes(q) || m.away.toLowerCase().includes(q));
-  }, [dayMatches, matchSearch]);
   const visibleMatchCards = useMemo(() => {
     const query = matchListSearch.trim().toLowerCase();
     if (!query) return dayMatches;
@@ -710,7 +717,205 @@ export function App() {
     });
   }, [dayMatches, matchListSearch, teams]);
   useEffect(() => { const match = dayMatches.find(item => item.id === betForm.matchId); const active = match?.rules.find(rule => rule.status !== 'closed'); if (match && active && !match.rules.some(rule => rule.id === betForm.ruleId)) setBetForm(current => ({ ...current, ruleId: active.id, selection: active.market === 'total' ? 'up' : bodyBaseSide(active) })); }, [betForm.matchId]);
-  const selectedMatch = dayMatches.find(x => x.id === betForm.matchId); const selectedRule = selectedMatch?.rules.find(x => x.id === betForm.ruleId);
+  const renderBetFields = (
+    draft: typeof betForm,
+    updateDraft: (patch: Partial<typeof betForm>) => void,
+    searchVal: string,
+    setSearchVal: (value: string) => void,
+    fallbackRule?: Rule,
+  ) => {
+    const query = searchVal.trim().toLowerCase();
+    const filteredMatches = query
+      ? dayMatches.filter(m => m.home.toLowerCase().includes(query) || m.away.toLowerCase().includes(query))
+      : dayMatches;
+    const targetMatch = dayMatches.find(x => x.id === draft.matchId) ?? matches.find(x => x.id === draft.matchId);
+    const targetRule = targetMatch?.rules.find(x => x.id === draft.ruleId) ?? (fallbackRule?.id === draft.ruleId ? fallbackRule : undefined);
+    return (
+      <>
+        <div>
+          <label style={{ marginBottom: '6px' }}>
+            Match ရွေးပါ
+            <input
+              type="text"
+              placeholder="🔍 အသင်းနာမည်ဖြင့် ရှာရန်..."
+              value={searchVal}
+              onChange={e => setSearchVal(e.target.value)}
+              style={{ marginBottom: '6px' }}
+            />
+          </label>
+          <select
+            value={draft.matchId}
+            onChange={e => {
+              const m = dayMatches.find(x => x.id === e.target.value) ?? matches.find(x => x.id === e.target.value);
+              const activeRule = m?.rules.find(r => r.status !== 'closed') || m?.rules[0];
+              updateDraft({
+                matchId: e.target.value,
+                ruleId: activeRule?.id || '',
+                selection: activeRule?.market === 'total' ? 'up' : (activeRule ? bodyBaseSide(activeRule) : 'home'),
+              });
+            }}
+          >
+            <option value="">-- Match ရွေးပါ ({filteredMatches.length} ပွဲ) --</option>
+            {draft.matchId && targetMatch && !filteredMatches.some(m => m.id === targetMatch.id) && (
+              <option value={targetMatch.id}>{targetMatch.time} — {targetMatch.home} vs {targetMatch.away}</option>
+            )}
+            {filteredMatches.map(m => (
+              <option value={m.id} key={m.id}>
+                {m.time} — {m.home} vs {m.away}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {targetMatch && (
+          <>
+            <div className="selected-match-card">
+              <span className="match-time-badge">{targetMatch.time}</span>
+              <span className="match-teams-display">
+                <b>{targetMatch.home}</b> <em style={{ margin: '0 6px', color: '#68786c' }}>vs</em> <b>{targetMatch.away}</b>
+              </span>
+            </div>
+
+            <label>
+              အကြေး (Rule) ရွေးပါ
+              <div className="rule-pills">
+                {targetMatch.rules.map(r => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className={`rule-pill ${draft.ruleId === r.id ? 'selected' : ''} ${r.status === 'closed' ? 'closed' : ''}`}
+                    onClick={() => updateDraft({
+                      ruleId: r.id,
+                      selection: r.market === 'total' ? 'up' : bodyBaseSide(r),
+                    })}
+                  >
+                    <span>{r.market === 'body' ? '⚽ BD' : '🎯 O/U'} <b>{r.code}</b>{r.market === 'body' && <> · {ruleBaseLabel(targetMatch, r)} အခြေခံ</>}</span>
+                    {r.status === 'closed' && <small style={{ marginLeft: '4px', color: '#b23b36' }}>[ပိတ်]</small>}
+                  </button>
+                ))}
+              </div>
+            </label>
+
+            {targetRule && (
+              <label>
+                ရွေးချယ်မှု (Selection)
+                <div className="selection-buttons">
+                  {targetRule.market === 'body' ? (
+                    <>
+                      <button
+                        type="button"
+                        className={`select-btn ${draft.selection === 'home' ? 'selected' : ''}`}
+                        onClick={() => updateDraft({ selection: 'home' })}
+                      >
+                        <span className="team-role">အိမ်ရှင် (ဘယ်)</span>
+                        <span className="team-name">{targetMatch.home}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`select-btn ${draft.selection === 'away' ? 'selected' : ''}`}
+                        onClick={() => updateDraft({ selection: 'away' })}
+                      >
+                        <span className="team-role">အဝေးကွင်း (ညာ)</span>
+                        <span className="team-name">{targetMatch.away}</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`select-btn ${draft.selection === 'up' ? 'selected' : ''}`}
+                        onClick={() => updateDraft({ selection: 'up' })}
+                      >
+                        <span className="team-role">ဂိုးပေါင်း</span>
+                        <span className="team-name">⬆️ Over (အထက်)</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`select-btn ${draft.selection === 'down' ? 'selected' : ''}`}
+                        onClick={() => updateDraft({ selection: 'down' })}
+                      >
+                        <span className="team-role">ဂိုးပေါင်း</span>
+                        <span className="team-name">⬇️ Under (အောက်)</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </label>
+            )}
+
+            {targetRule?.status === 'closed' && (
+              <div className="late-entry-box">
+                <div className="late-entry-title">⚠️ Late Entry သတိပေးချက်</div>
+                <p style={{ margin: '3px 0 8px', fontSize: '11px', color: '#773531' }}>
+                  ဤ rule သည် {targetRule.closedAt ? new Date(targetRule.closedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'ယခင်'} တွင် ပိတ်ထားပြီးဖြစ်သည်။ အရင်လက်ခံထားသော စာရင်းဖြစ်ပါက အချက်အလက်ဖြည့်ပါ။
+                </p>
+                <label style={{ fontSize: '12px', marginTop: '6px' }}>
+                  လက်ခံရရှိချိန် (Received Time)
+                  <input
+                    type="datetime-local"
+                    value={draft.lateReceivedAt}
+                    onChange={e => updateDraft({ lateReceivedAt: e.target.value })}
+                  />
+                </label>
+                <label style={{ fontSize: '12px', marginTop: '6px' }}>
+                  နောက်ကျရသည့် အကြောင်းရင်း
+                  <input
+                    value={draft.lateReason}
+                    onChange={e => updateDraft({ lateReason: e.target.value })}
+                    placeholder="ဥပမာ: ဖုန်းလိုင်းမမိ၍ နောက်ကျမှ သွင်းခြင်း"
+                  />
+                </label>
+              </div>
+            )}
+          </>
+        )}
+
+        <label>
+          မှတ်ချက် / အသင်းအမည်
+          <input
+            value={draft.note}
+            onChange={e => updateDraft({ note: e.target.value })}
+            placeholder="ဥပမာ: ဦးအောင်, ဖုန်းနံပါတ် သို့မဟုတ် Team name"
+          />
+        </label>
+
+        <label>
+          ထိုးငွေ (Ks)
+          <div className="amount-wrap">
+            <input
+              type="number"
+              min="1"
+              value={draft.amount}
+              onChange={e => updateDraft({ amount: e.target.value })}
+              placeholder="ဥပမာ 50000"
+            />
+            {Number(draft.amount) > 0 && (
+              <span className="amount-preview">{money(Number(draft.amount))} Ks</span>
+            )}
+          </div>
+          <div className="quick-stakes">
+            {[5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000].map(amt => (
+              <button
+                key={amt}
+                type="button"
+                className="stake-chip"
+                onClick={() => updateDraft({ amount: String(amt) })}
+              >
+                {money(amt)}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="stake-chip clear"
+              onClick={() => updateDraft({ amount: '' })}
+            >
+              ✕ ရှင်းမည်
+            </button>
+          </div>
+        </label>
+      </>
+    );
+  };
   const settlements = useMemo(() => store ? sortBets(bets).map(b => { const m = matches.find(x => x.id === b.matchId); const r = b.ruleSnapshot ?? m?.rules.find(x => x.id === b.ruleId); return m && r ? settle(b, m, r) : null; }).filter(Boolean) as Settlement[] : [], [store, bets, matches]);
   const activeCommission = store ? getChannelSettings(store, activeBookmaker) : fallbackSummarySettings();
   const currentView = store?.settings.view ?? 'dai';
@@ -1002,7 +1207,7 @@ export function App() {
     setActiveBookmaker(id);
     flash(`${name} ကို ${newChannelMode === 'direct' ? 'Direct' : 'Summary (Messenger)'} commission rule ဖြင့် ထည့်ပြီးပါပြီ။`);
   };
-  const resetMatchForm = () => { setEditingMatchId(null); setQuickRuleCandidates(null); setMatchForm({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] }); };
+  const resetMatchForm = () => { setEditingMatchId(null); setQuickRuleCandidates(null); setMatchFormModalOpen(false); setMatchForm({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] }); };
   const addMatch = async (e: React.FormEvent) => { e.preventDefault(); if (!store || !matchForm.home.trim() || !matchForm.away.trim()) return flash('အသင်းနှစ်သင်းလုံး ထည့်ပါ။'); const unconfirmed = findUnconfirmedCustomRule(matchForm.rules, store.settings.customRuleAliases); if (unconfirmed) return flash(`Rule “${unconfirmed.code || '—'}” ကို Auto-Calculate မသိရှိပါ — Line နှင့် အောက်/တိတိ/အထက် နှုန်းထားများကို စစ်ဆေးအတည်ပြုပါ။`); const previous = editingMatchId ? matches.find(x => x.id === editingMatchId) : undefined; if (!previous) { const duplicate = findSameMatchInChannel(dayMatches, matchForm.home, matchForm.away); if (duplicate) return flash(`“${duplicate.home} vs ${duplicate.away}” ပွဲသည် ယနေ့စာရင်းတွင် ရှိပြီးသားဖြစ်သည်။`); } const history = previous?.rules.filter(rule => rule.status === 'closed') ?? []; const provisionalIds = new Set(previous?.rules.filter(rule => rule.provisional).map(rule => rule.id) ?? []); const finalizedRules = previous ? matchForm.rules.map(rule => provisionalIds.has(rule.id) ? { ...rule, provisional: false } : rule) : matchForm.rules; const nextDayKickoff = matchForm.nextDay || matchForm.time < '06:00'; const updated: Match = { id: previous?.id || uid(), time: matchForm.time, rules: previous ? [...history, ...finalizedRules] : matchForm.rules, date: activeDate, bookmaker: previous?.bookmaker ?? activeBookmaker, home: matchForm.home.trim(), away: matchForm.away.trim(), homeScore: previous?.homeScore ?? null, awayScore: previous?.awayScore ?? null, postponed: previous?.postponed ?? false, kickoffAt: kickoffIso(activeDate, matchForm.time, nextDayKickoff), apiFixtureId: previous?.apiFixtureId, apiHome: previous?.apiHome, apiAway: previous?.apiAway, apiSidesReversed: previous?.apiSidesReversed, apiStatus: previous?.apiStatus, apiLeague: previous?.apiLeague, resultSource: previous?.resultSource, resultCheckedAt: previous?.resultCheckedAt }; const provisionalBets = previous ? bets.filter(bet => bet.matchId === previous.id && provisionalIds.has(bet.ruleId)) : []; if (provisionalBets.length && !await askConfirm(`Temporary rule ဖြင့် ထိုးထားသော record ${provisionalBets.length} ခုကို ယခု actual rule ဖြင့် update လုပ်မလား?`)) return; const refreshedBets = previous ? bets.map(bet => { const newRule = updated.rules.find(rule => rule.id === bet.ruleId); return newRule && provisionalIds.has(bet.ruleId) ? { ...bet, ruleSnapshot: structuredClone(newRule) } : bet; }) : bets; await save({ ...store, matches: previous ? matches.map(x => x.id === previous.id ? updated : x) : [...matches, updated], bets: refreshedBets }); resetMatchForm(); flash(previous && provisionalBets.length ? `Actual rule ကိုအတည်ပြုပြီး record ${provisionalBets.length} ခုကို update လုပ်ပြီးပါပြီ။` : previous ? 'Active rule များကို ပြင်ပြီးပါပြီ။ ပိတ်ထားသော rule history မပြောင်းပါ။' : nextDayKickoff ? `Match ကို ${nextDate(activeDate)} မနက်အစောပိုင်း kickoff အဖြစ် သိမ်းပြီးပါပြီ။` : 'Match နှင့် temporary default rule များကို သိမ်းပြီးပါပြီ။'); };
   const effectiveBulkTargets = useMemo(
     () => (bulkTargetChannels ?? [activeBookmaker]).filter(id => enabledChannels.some(c => c.id === id)),
@@ -1320,38 +1525,43 @@ export function App() {
     }
   };
   const saveResult = async (m: Match, homeScore: string, awayScore: string, postponed: boolean) => { if (!store) return; if (!postponed && (homeScore === '' || awayScore === '')) return flash('Result နှစ်ဖက်လုံး ထည့်ပါ၊ သို့မဟုတ် P:P ကိုရွေးပါ။'); const updated = { ...m, homeScore: postponed ? null : Number(homeScore), awayScore: postponed ? null : Number(awayScore), postponed, resultSource: 'manual' as const }; await save({ ...store, matches: matches.map(x => x.id === m.id ? updated : x) }); flash(postponed ? 'P:P / Refund အဖြစ်သိမ်းပြီးပါပြီ။' : 'Result သိမ်းပြီး settlement ကို update လုပ်ပြီးပါပြီ။'); };
-  const resetBetForm = () => { setEditingBetId(null); setInsertAfterBetId(null); setBetForm({ matchId: '', ruleId: '', selection: 'home', note: '', amount: '', lateReceivedAt: '', lateReason: '' }); };
-  const addBet = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!store || !selectedMatch || !selectedRule || Number(betForm.amount) <= 0) return flash('Match, rule နှင့် လောင်းငွေကိုရွေးပါ။');
+  const resetBetForm = () => { setInsertAfterBetId(null); setBetForm({ matchId: '', ruleId: '', selection: 'home', note: '', amount: '', lateReceivedAt: '', lateReason: '' }); };
+  const persistBetEntry = async (draft: typeof betForm, existingBetId?: string): Promise<boolean> => {
+    const previousBet = existingBetId ? bets.find(bet => bet.id === existingBetId) : undefined;
+    const targetMatch = dayMatches.find(x => x.id === draft.matchId) ?? matches.find(x => x.id === draft.matchId);
+    const targetRule = targetMatch?.rules.find(x => x.id === draft.ruleId) ?? (previousBet?.ruleId === draft.ruleId ? previousBet.ruleSnapshot : undefined);
+    if (!store || !targetMatch || !targetRule || Number(draft.amount) <= 0) {
+      flash('Match, rule နှင့် လောင်းငွေကိုရွေးပါ။');
+      return false;
+    }
     let lateEntry = false;
     let lateReason = '';
-    let placedAt = new Date().toISOString();
-    if (selectedRule.status === 'closed') {
-      if (!betForm.lateReceivedAt) return flash('Late entry အတွက် လက်ခံရရှိချိန် (Received time) ထည့်ပါ။');
-      const received = new Date(betForm.lateReceivedAt);
-      if (Number.isNaN(received.valueOf()) || (selectedRule.closedAt && received > new Date(selectedRule.closedAt))) {
-        return flash('Received time သည် rule ပိတ်ချိန်မတိုင်မီ ဖြစ်ရမည်။');
+    let placedAt = previousBet?.placedAt || new Date().toISOString();
+    if (targetRule.status === 'closed') {
+      if (!draft.lateReceivedAt) { flash('Late entry အတွက် လက်ခံရရှိချိန် (Received time) ထည့်ပါ။'); return false; }
+      const received = new Date(draft.lateReceivedAt);
+      if (Number.isNaN(received.valueOf()) || (targetRule.closedAt && received > new Date(targetRule.closedAt))) {
+        flash('Received time သည် rule ပိတ်ချိန်မတိုင်မီ ဖြစ်ရမည်။');
+        return false;
       }
-      if (!betForm.lateReason.trim()) return flash('Late entry ဖြစ်ရသည့် အကြောင်းရင်း ထည့်ပါ။');
+      if (!draft.lateReason.trim()) { flash('Late entry ဖြစ်ရသည့် အကြောင်းရင်း ထည့်ပါ။'); return false; }
       lateEntry = true;
-      lateReason = betForm.lateReason.trim();
+      lateReason = draft.lateReason.trim();
       placedAt = received.toISOString();
     }
-    const isEditing = Boolean(editingBetId);
-    const existingDayBets = sortBets(bets.filter(bet => bet.date === selectedMatch.date && bet.bookmaker === activeBookmaker && bet.id !== editingBetId));
+    const isEditing = Boolean(existingBetId);
+    const existingDayBets = sortBets(bets.filter(bet => bet.date === targetMatch.date && bet.bookmaker === targetMatch.bookmaker && bet.id !== existingBetId));
     const insertAt = !isEditing && insertAfterBetId ? Math.max(0, existingDayBets.findIndex(bet => bet.id === insertAfterBetId) + 1) : existingDayBets.length;
-    const previousBet = editingBetId ? bets.find(bet => bet.id === editingBetId) : undefined;
     const updated: Bet = {
-      id: editingBetId || uid(),
-      date: selectedMatch.date,
-      bookmaker: selectedMatch.bookmaker,
-      matchId: selectedMatch.id,
-      ruleId: selectedRule.id,
-      selection: betForm.selection,
-      note: betForm.note.trim(),
-      amount: Number(betForm.amount),
-      ruleSnapshot: structuredClone(selectedRule),
+      id: existingBetId || uid(),
+      date: targetMatch.date,
+      bookmaker: targetMatch.bookmaker,
+      matchId: targetMatch.id,
+      ruleId: targetRule.id,
+      selection: draft.selection,
+      note: draft.note.trim(),
+      amount: Number(draft.amount),
+      ruleSnapshot: structuredClone(targetRule),
       placedAt,
       lateEntry,
       lateReason,
@@ -1359,12 +1569,26 @@ export function App() {
     };
     const reorderedDayBets = isEditing ? [] : existingDayBets.map((bet, index) => ({ ...bet, sortOrder: index >= insertAt ? index + 1 : index }));
     const nextBets = isEditing
-      ? bets.map(x => x.id === editingBetId ? updated : x)
-      : [...bets.filter(bet => bet.date !== selectedMatch.date || bet.bookmaker !== activeBookmaker), ...reorderedDayBets, updated];
+      ? bets.map(x => x.id === existingBetId ? updated : x)
+      : [...bets.filter(bet => bet.date !== targetMatch.date || bet.bookmaker !== targetMatch.bookmaker), ...reorderedDayBets, updated];
     await save({ ...store, bets: nextBets });
-    void speakBetConfirmation(selectedMatch, selectedRule, betForm.selection, Number(betForm.amount));
-    resetBetForm();
+    void speakBetConfirmation(targetMatch, targetRule, draft.selection, Number(draft.amount));
     flash(isEditing ? 'လောင်းမှတ်တမ်း ပြင်ပြီးပါပြီ။' : lateEntry ? 'Late entry ကို rule အဟောင်းဖြင့် သိမ်းပြီးပါပြီ။' : 'လောင်းမှတ်တမ်း သိမ်းပြီးပါပြီ။');
+    return true;
+  };
+  const addBet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const saved = await persistBetEntry(betForm);
+    if (saved) resetBetForm();
+  };
+  const saveEditedBet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editBetDraft) return;
+    const saved = await persistBetEntry(editBetDraft, editBetDraft.betId);
+    if (saved) {
+      setEditBetDraft(null);
+      setEditMatchSearch('');
+    }
   };
   const saveQuickBet = async (request: QuickRequest, match: Match) => {
     if (!store) return;
@@ -1735,7 +1959,7 @@ export function App() {
     cancelEditingTeamCode();
     flash(`${team.name} short code ကို “${code}” အဖြစ်ပြောင်းပြီးပါပြီ။`);
   };
-  const editMatch = (m: Match) => { setEditingMatchId(m.id); setMatchForm({ time: m.time, nextDay: kickoffLocalDate(m.kickoffAt) === nextDate(m.date), home: m.home, away: m.away, rules: m.rules.filter(rule => rule.status !== 'closed') }); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const editMatch = (m: Match) => { setEditingMatchId(m.id); setMatchForm({ time: m.time, nextDay: kickoffLocalDate(m.kickoffAt) === nextDate(m.date), home: m.home, away: m.away, rules: m.rules.filter(rule => rule.status !== 'closed') }); setMatchFormModalOpen(true); };
   const commitRuleChange = async (m: Match, drafts: Rule[]) => { const unconfirmed = findUnconfirmedCustomRule(drafts, store?.settings.customRuleAliases); if (unconfirmed) { flash(`Rule “${unconfirmed.code || '—'}” ကို Auto-Calculate မသိရှိပါ — Line နှင့် အောက်/တိတိ/အထက် နှုန်းထားများကို စစ်ဆေးအတည်ပြုပါ။`); return false; } const markets = drafts.map(rule => rule.market); const closing = m.rules.filter(rule => rule.status !== 'closed' && markets.includes(rule.market)).map(rule => `${rule.market === 'body' ? 'BD' : 'O/U'} ${rule.code}`).join(', '); if (!await askConfirm(`${closing || 'လက်ရှိအကြေး'} ကို ပိတ်ပြီး rule အသစ်ဖွင့်မလား?\n\nအရင်လောင်းမှတ်တမ်းများ မပျက်ပါ။`)) return false; const now = new Date().toISOString(); const activeDrafts = drafts.map(rule => ({ ...rule, status: 'active' as const, effectiveAt: now, closedAt: undefined })); const next: Match = { ...m, rules: [...m.rules.map(rule => rule.status === 'closed' || !markets.includes(rule.market) ? rule : { ...rule, status: 'closed' as const, closedAt: now }), ...activeDrafts] }; await save({ ...store!, matches: matches.map(x => x.id === m.id ? next : x) }); flash('Rule အသစ်ကိုဖွင့်ပြီး အဟောင်း rule ကို history အဖြစ်ပိတ်ထားပါပြီ။'); return true; };
   const deleteMatch = async (m: Match) => { const linked = bets.filter(x => x.matchId === m.id).length; if (!await askConfirm(`“${m.home} vs ${m.away}” ကိုဖျက်မလား? ချိတ်ထားသော လောင်းမှတ်တမ်း ${linked} ခုလည်း ဖျက်မည်။`)) return; await save({ ...store!, matches: matches.filter(x => x.id !== m.id), bets: bets.filter(x => x.matchId !== m.id) }); if (editingMatchId === m.id) resetMatchForm(); flash('Match နှင့် ချိတ်ထားသော record များ ဖျက်ပြီးပါပြီ။'); };
   const insertBetAfter = (s: Settlement) => {
@@ -1746,8 +1970,9 @@ export function App() {
     flash(`No. ${daySettlements.findIndex(row => row.bet.id === s.bet.id) + 1} နောက်တွင် record အသစ်ထည့်ပါမည်။`);
   };
   const editBet = (s: Settlement) => {
-    setEditingBetId(s.bet.id);
-    setBetForm({
+    setEditMatchSearch('');
+    setEditBetDraft({
+      betId: s.bet.id,
       matchId: s.bet.matchId,
       ruleId: s.bet.ruleId,
       selection: s.bet.selection,
@@ -1756,9 +1981,8 @@ export function App() {
       lateReceivedAt: s.bet.placedAt ? s.bet.placedAt.slice(0, 16) : '',
       lateReason: s.bet.lateReason || '',
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const deleteBet = async (s: Settlement) => { if (!await askConfirm(`ထိုးငွေ ${money(s.bet.amount)} Ks record ကိုဖျက်မလား?`)) return; const remainingDay = sortBets(bets.filter(x => x.date === s.bet.date && x.bookmaker === s.bet.bookmaker && x.id !== s.bet.id)).map((bet, index) => ({ ...bet, sortOrder: index })); await save({ ...store!, bets: [...bets.filter(x => x.date !== s.bet.date || x.bookmaker !== s.bet.bookmaker), ...remainingDay] }); if (editingBetId === s.bet.id) resetBetForm(); if (insertAfterBetId === s.bet.id) setInsertAfterBetId(null); flash('လောင်းမှတ်တမ်း ဖျက်ပြီးပါပြီ။'); };
+  const deleteBet = async (s: Settlement) => { if (!await askConfirm(`ထိုးငွေ ${money(s.bet.amount)} Ks record ကိုဖျက်မလား?`)) return; const remainingDay = sortBets(bets.filter(x => x.date === s.bet.date && x.bookmaker === s.bet.bookmaker && x.id !== s.bet.id)).map((bet, index) => ({ ...bet, sortOrder: index })); await save({ ...store!, bets: [...bets.filter(x => x.date !== s.bet.date || x.bookmaker !== s.bet.bookmaker), ...remainingDay] }); if (editBetDraft?.betId === s.bet.id) { setEditBetDraft(null); setEditMatchSearch(''); } if (insertAfterBetId === s.bet.id) setInsertAfterBetId(null); flash('လောင်းမှတ်တမ်း ဖျက်ပြီးပါပြီ။'); };
   const saveApiKey = async () => {
     if (!apiKeyInput.trim()) return setApiMessage('API key ထည့်ပါ။');
     const saved = await window.footballPos.apiFootball.saveKey(apiKeyInput);
@@ -1803,6 +2027,285 @@ export function App() {
     const fixtures = await window.footballPos.apiFootball.fixturesByDate(date);
     fixtureDateCache.current.set(date, fixtures);
     return fixtures;
+  };
+  const mmTimeHHMM = (iso: string) => new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Yangon',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(iso));
+  const loadApiImportList = async (
+    mode: 'night_window' | 'active_day' | 'tomorrow' | 'custom' = apiImportRangeMode,
+    customDate = apiImportCustomDate,
+    refresh = false,
+  ) => {
+    setApiImportLoading(true);
+    setApiImportError('');
+    try {
+      let list: ApiFixture[] = [];
+      if (mode === 'night_window') {
+        const [todayRows, tomorrowRows] = await Promise.all([
+          loadFixtureDate(activeDate, refresh),
+          loadFixtureDate(nextDate(activeDate), refresh),
+        ]);
+        list = [
+          ...todayRows.filter(f => mmTimeHHMM(f.kickoffAt) >= '06:00'),
+          ...tomorrowRows.filter(f => mmTimeHHMM(f.kickoffAt) < '12:00'),
+        ];
+      } else if (mode === 'active_day') {
+        list = await loadFixtureDate(activeDate, refresh);
+      } else if (mode === 'tomorrow') {
+        list = await loadFixtureDate(nextDate(activeDate), refresh);
+      } else {
+        const target = customDate || nextDate(activeDate);
+        list = await loadFixtureDate(target, refresh);
+      }
+      const dedup = [...new Map(list.map(item => [item.id, item])).values()]
+        .sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt));
+      setApiImportFixtures(dedup);
+      setApiImportPool(prev => {
+        const next = { ...prev };
+        for (const item of dedup) next[item.id] = item;
+        return next;
+      });
+    } catch (error) {
+      setApiImportError(error instanceof Error ? error.message : 'API fixture list ဖတ်မရပါ။');
+    } finally {
+      setApiImportLoading(false);
+    }
+  };
+  const openApiMatchImport = async () => {
+    if (!apiKeyConfigured) return flash('Settings → Automation တွင် Shared Server URL သို့မဟုတ် ကိုယ်ပိုင် API-Football key အရင်ချိတ်ဆက်ပါ။');
+    const tomorrow = nextDate(activeDate);
+    setApiImportModalOpen(true);
+    setApiImportStep('select');
+    setApiImportRangeMode('night_window');
+    setApiImportCustomDate(tomorrow);
+    setApiImportUpcomingOnly(false);
+    setApiImportSearch('');
+    setApiImportLeague('ALL');
+    setApiImportSelectedIds([]);
+    setApiImportSwappedIds({});
+    setApiImportDrafts({});
+    setApiImportPool({});
+    setApiImportTargets([activeBookmaker]);
+    setApiImportError('');
+    await loadApiImportList('night_window', tomorrow, false);
+  };
+  const goToApiImportRulesStep = () => {
+    setApiImportError('');
+    if (!apiImportSelectedIds.length) {
+      return setApiImportError('ထည့်သွင်းမည့် Match အနည်းဆုံး ၁ ပွဲ ရွေးချယ်ပါ။');
+    }
+    const defaultBd = apiImportBdCode.trim().toUpperCase();
+    const defaultOu = apiImportOuCode.trim().toUpperCase();
+    setApiImportDrafts(prev => {
+      const next = { ...prev };
+      for (const id of apiImportSelectedIds) {
+        if (!next[id]) {
+          next[id] = {
+            bdCode: defaultBd,
+            ouCode: defaultOu,
+            bodyBaseSide: 'home',
+            provisional: apiImportProvisional,
+          };
+        }
+      }
+      return next;
+    });
+    setApiImportStep('rules');
+  };
+  const resolveApiKnownTeam = (apiId: number, apiName: string, channelId = activeBookmaker) => {
+    const inChannel = allTeams.find(t =>
+      t.bookmaker === channelId && (
+        (t.apiTeamId && t.apiTeamId === apiId)
+        || Boolean(t.apiName && normalizeApiName(t.apiName) === normalizeApiName(apiName))
+        || normalizeTeamName(t.name) === normalizeTeamName(apiName)
+      ));
+    if (inChannel) return inChannel;
+    return allTeams.find(t =>
+      (t.apiTeamId && t.apiTeamId === apiId)
+      || Boolean(t.apiName && normalizeApiName(t.apiName) === normalizeApiName(apiName))
+      || normalizeTeamName(t.name) === normalizeTeamName(apiName));
+  };
+  const confirmApiMatchImport = async () => {
+    if (!store) return;
+    setApiImportError('');
+    const targets = (apiImportTargets ?? [activeBookmaker]).filter(id => enabledChannels.some(c => c.id === id));
+    if (!targets.length) return setApiImportError('ထည့်သွင်းမည့် Channel အနည်းဆုံး ၁ ခု ရွေးချယ်ပါ။');
+    const selectedFixtures = apiImportSelectedIds
+      .map(id => apiImportPool[id] ?? apiImportFixtures.find(f => f.id === id))
+      .filter((f): f is ApiFixture => Boolean(f));
+    if (!selectedFixtures.length) return setApiImportError('ထည့်သွင်းမည့် Match အနည်းဆုံး ၁ ပွဲ ရွေးချယ်ပါ။');
+
+    const customAliases = store.settings.customRuleAliases;
+    const parsedByFixture = new Map<number, {
+      bdCode: string;
+      parsedBd: ReturnType<typeof parseMyanmarOdds>;
+      ouCode: string;
+      parsedOu: ReturnType<typeof parseMyanmarOdds>;
+      bodyBaseSide: BodyBaseSide;
+      provisional: boolean;
+    }>();
+
+    for (const fixture of selectedFixtures) {
+      const draft = apiImportDrafts[fixture.id] ?? {
+        bdCode: apiImportBdCode,
+        ouCode: apiImportOuCode,
+        bodyBaseSide: 'home' as BodyBaseSide,
+        provisional: apiImportProvisional,
+      };
+      const bdCode = draft.bdCode.trim().toUpperCase();
+      const ouCode = draft.ouCode.trim().toUpperCase();
+      if (!bdCode && !ouCode) {
+        return setApiImportError(`${fixture.home} vs ${fixture.away}: BD သို့မဟုတ် O/U rule အနည်းဆုံး ၁ ခု ထည့်ပါ။`);
+      }
+      const parsedBd = bdCode ? parseMyanmarOdds(bdCode, customAliases) : null;
+      const parsedOu = ouCode ? parseMyanmarOdds(ouCode, customAliases) : null;
+      if (bdCode && !parsedBd) {
+        return setApiImportError(`${fixture.home} vs ${fixture.away}: BD rule “${bdCode}” ကို နားမလည်ပါ။`);
+      }
+      if (ouCode && !parsedOu) {
+        return setApiImportError(`${fixture.home} vs ${fixture.away}: O/U rule “${ouCode}” ကို နားမလည်ပါ။`);
+      }
+      parsedByFixture.set(fixture.id, {
+        bdCode,
+        parsedBd,
+        ouCode,
+        parsedOu,
+        bodyBaseSide: draft.bodyBaseSide,
+        provisional: draft.provisional,
+      });
+    }
+
+    let workingTeams = [...allTeams];
+    let workingMatches = [...matches];
+    let createdMatchCount = 0;
+    let createdTeamCount = 0;
+    let skippedExisting = 0;
+    const now = new Date().toISOString();
+
+    for (const destId of targets) {
+      const destUsedCodes = new Set(workingTeams.filter(t => t.bookmaker === destId).map(t => t.code.toLowerCase()));
+      const ensureTeamForApi = async (apiId: number, apiName: string): Promise<Team> => {
+        const existingInDest = workingTeams.find(t =>
+          t.bookmaker === destId && (
+            (apiId && t.apiTeamId === apiId)
+            || Boolean(t.apiName && normalizeApiName(t.apiName) === normalizeApiName(apiName))
+            || normalizeTeamName(t.name) === normalizeTeamName(apiName)
+          ));
+        if (existingInDest) {
+          if ((!existingInDest.apiTeamId && apiId) || (!existingInDest.apiName && apiName)) {
+            const patched: Team = {
+              ...existingInDest,
+              apiTeamId: existingInDest.apiTeamId ?? (apiId || undefined),
+              apiName: existingInDest.apiName ?? apiName,
+              voiceName: existingInDest.voiceName ?? apiName,
+            };
+            workingTeams = workingTeams.map(t => t.id === existingInDest.id ? patched : t);
+            return patched;
+          }
+          return existingInDest;
+        }
+        const donor = workingTeams.find(t =>
+          (apiId && t.apiTeamId === apiId)
+          || Boolean(t.apiName && normalizeApiName(t.apiName) === normalizeApiName(apiName))
+          || normalizeTeamName(t.name) === normalizeTeamName(apiName));
+        const newId = uid();
+        const code = donor?.code && !destUsedCodes.has(donor.code.toLowerCase())
+          ? (() => { destUsedCodes.add(donor.code.toLowerCase()); return donor.code.toLowerCase(); })()
+          : suggestApiShortCode(apiName, destUsedCodes);
+        const voiceCopied = donor?.hasVoiceClip ? await window.footballPos.teamVoice.copy(donor.id, newId) : false;
+        const created: Team = {
+          id: newId,
+          bookmaker: destId,
+          ...(donor?.sourceId ? { sourceId: donor.sourceId } : {}),
+          name: donor?.name ?? apiName,
+          code,
+          voiceName: donor?.voiceName ?? apiName,
+          hasVoiceClip: voiceCopied,
+          ...(apiId ? { apiTeamId: apiId } : {}),
+          apiName,
+        };
+        workingTeams.push(created);
+        createdTeamCount += 1;
+        return created;
+      };
+
+      const destDayMatches = workingMatches.filter(m => m.date === activeDate && m.bookmaker === destId);
+      for (const fixture of selectedFixtures) {
+        const swapped = Boolean(apiImportSwappedIds[fixture.id]);
+        const leftApi = swapped ? { id: fixture.awayId, name: fixture.away } : { id: fixture.homeId, name: fixture.home };
+        const rightApi = swapped ? { id: fixture.homeId, name: fixture.home } : { id: fixture.awayId, name: fixture.away };
+        const leftTeam = await ensureTeamForApi(leftApi.id, leftApi.name);
+        const rightTeam = await ensureTeamForApi(rightApi.id, rightApi.name);
+
+        if (findSameMatchInChannel(destDayMatches, leftTeam.name, rightTeam.name, fixture.id)) {
+          skippedExisting += 1;
+          continue;
+        }
+
+        const spec = parsedByFixture.get(fixture.id)!;
+        const rules: Rule[] = [
+          ...(spec.parsedBd ? [{
+            id: uid(),
+            market: 'body' as const,
+            code: spec.bdCode,
+            ...spec.parsedBd,
+            bodyBaseSide: spec.bodyBaseSide,
+            status: 'active' as const,
+            effectiveAt: now,
+            provisional: spec.provisional,
+          }] : []),
+          ...(spec.parsedOu ? [{
+            id: uid(),
+            market: 'total' as const,
+            code: spec.ouCode,
+            ...spec.parsedOu,
+            status: 'active' as const,
+            effectiveAt: now,
+            provisional: spec.provisional,
+          }] : []),
+        ];
+
+        const final = finalApiStatuses.has(fixture.status);
+        const apiHomeScore = fixture.fullTimeHome ?? fixture.homeScore;
+        const apiAwayScore = fixture.fullTimeAway ?? fixture.awayScore;
+        const hasFinalScore = final && apiHomeScore !== null && apiAwayScore !== null;
+
+        const createdMatch: Match = {
+          id: uid(),
+          date: activeDate,
+          bookmaker: destId,
+          time: mmTimeHHMM(fixture.kickoffAt),
+          home: leftTeam.name,
+          away: rightTeam.name,
+          homeScore: hasFinalScore ? (swapped ? apiAwayScore : apiHomeScore) : null,
+          awayScore: hasFinalScore ? (swapped ? apiHomeScore : apiAwayScore) : null,
+          postponed: false,
+          kickoffAt: fixture.kickoffAt,
+          apiFixtureId: fixture.id,
+          apiHome: fixture.home,
+          apiAway: fixture.away,
+          apiSidesReversed: swapped,
+          apiStatus: fixture.status,
+          apiLeague: fixture.league,
+          ...(hasFinalScore ? { resultSource: 'api-football' as const } : {}),
+          resultCheckedAt: now,
+          rules,
+        };
+        workingMatches.push(createdMatch);
+        destDayMatches.push(createdMatch);
+        createdMatchCount += 1;
+      }
+    }
+
+    if (createdMatchCount === 0 && createdTeamCount === 0) {
+      return setApiImportError('ရွေးထားသော Channel များတွင် ဤ Match များ အားလုံး ရှိပြီးသားဖြစ်သည်။');
+    }
+    await save({ ...store, teams: workingTeams, matches: workingMatches });
+    setApiImportModalOpen(false);
+    flash(`API မှ Match ${createdMatchCount} ပွဲ${createdTeamCount ? ` · Team အသစ် ${createdTeamCount} သင်း` : ''}${skippedExisting ? ` (ရှိပြီးသား ${skippedExisting} ပွဲ ကျော်ခဲ့သည်)` : ''} ထည့်ပြီးပါပြီ။`);
   };
   const sortFixturesForMatch = (match: Match, fixtures: ApiFixture[]) => {
     const targetTime = new Date(match.kickoffAt ?? kickoffIso(match.date, match.time, match.time < '06:00')).valueOf();
@@ -2644,11 +3147,6 @@ export function App() {
       </div>}
     </div>
   );
-  if (fixturePicker) {
-    const query = fixtureFilter.trim().toLowerCase();
-    const visible = fixturePicker.fixtures.filter(fixture => !query || `${fixture.home} ${fixture.away} ${fixture.league}`.toLowerCase().includes(query)).slice(0, 100);
-    return <main><section className="card" style={{ maxWidth: '1000px', margin: '30px auto' }}><p className="eyebrow">LINK API FIXTURE</p><h2>Software: {fixturePicker.match.home} vs {fixturePicker.match.away}</h2><p className="muted">စာရင်းရက်: <b>{fixturePicker.match.date}</b> · Default သည် match ၏ actual kickoff date ဖြစ်သည်။ မနက် 06:00 မတိုင်မီပွဲကို နောက်တစ်ရက်အဖြစ် အလိုအလျောက်ရွေးပြီး လိုအပ်လျှင် manual ပြောင်းနိုင်သည်။</p>{otherChannels.length > 0 && <label className="check" style={{ marginBottom: '10px', padding: '8px 10px', borderRadius: '8px', background: '#f2f7ef', border: '1px solid #d4e3cc' }}><input type="checkbox" checked={fixtureApplyAllChannels} onChange={e => setFixtureApplyAllChannels(e.target.checked)}/> ဤနေ့ ({fixturePicker.match.date}) တွင် တူညီသော Match ရှိသည့် Channel အားလုံးသို့ပါ API Link အတူထည့်/ပြင်မည်</label>}<div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: '12px' }}><label style={{ margin: 0 }}>API fixture ရှာမည့်ရက်<input type="date" value={fixturePicker.searchDate} onChange={e => setFixturePicker({ ...fixturePicker, searchDate: e.target.value })}/></label><button type="button" disabled={fixturePickerLoading} onClick={() => void searchApiFixtureDate()}>{fixturePickerLoading ? 'ရှာနေသည်…' : 'ဤရက်ကို အသစ်ပြန်ယူမည်'}</button><small className="muted">ရက်တစ်ရက်သာ ရှာသဖြင့် ပထမ load သို့မဟုတ် အသစ်ပြန်ယူမှုသည် request 1 ခု။ Cache ရှိသော နောက်ထပ် link သည် request 0 ခု။</small></div><p className="muted">API Match ၏ Home/Away အစဉ်နှင့် Software ၏ ဘယ်/ညာအစဉ်ကို နှိုင်းပြီး ချိတ်နည်းရွေးပါ။ မှားလျှင် result ပြောင်းပြန်ဖြစ်နိုင်သည်။</p><input autoFocus value={fixtureFilter} onChange={e => setFixtureFilter(e.target.value)} placeholder="Loaded list ထဲမှ English team or league name ရှာပါ"/><button type="button" className="secondary" onClick={() => setFixturePicker(null)}>မချိတ်တော့ပါ</button><div className="table-wrap"><table><thead><tr><th>Myanmar Time</th><th>League</th><th>API Match</th><th>Status</th><th>Mapping ရွေးရန်</th></tr></thead><tbody>{visible.map(fixture => <tr key={fixture.id}><td>{new Date(fixture.kickoffAt).toLocaleString('en-GB', { timeZone: 'Asia/Yangon', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</td><td>{fixture.league}</td><td><b>{fixture.home}</b> vs <b>{fixture.away}</b></td><td>{fixture.status}</td><td><button type="button" onClick={() => void chooseApiFixture(fixture, false)}>API အစဉ်အတိုင်း</button><button type="button" className="secondary" onClick={() => void chooseApiFixture(fixture, true)}>ဘယ်/ညာ ပြောင်းချိတ်</button></td></tr>)}{visible.length === 0 && <tr><td colSpan={5} className="empty">ကိုက်ညီသော fixture မတွေ့ပါ။ English အသင်းနာမည် တစ်စိတ်တစ်ပိုင်းဖြင့် ရှာပါ။</td></tr>}</tbody></table></div></section></main>;
-  }
   if (!licenseStatus) return <main className="loading">License စစ်ဆေးနေသည်…</main>;
   if (!licenseStatus.valid) {
     const reasonText =
@@ -2692,9 +3190,9 @@ export function App() {
   if (!store) return <main className="loading">Football Bet POS ဖွင့်နေသည်…</main>;
   const showExpiryWarning = typeof licenseStatus.daysLeft === 'number' && licenseStatus.daysLeft <= 7;
   return <main><header><div><p className="eyebrow">OFFLINE DESKTOP POS</p><h1>Football Bet POS</h1></div><div className="workspace-picker" style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}><div className="day-picker"><label>ဒိုင် / Channel<select value={activeBookmaker} onChange={e => { setActiveBookmaker(e.target.value); resetBetForm(); resetMatchForm(); }}>{enabledChannels.map(channel => <option value={channel.id} key={channel.id}>{channel.name}</option>)}</select></label><small>Match နှင့် လောင်းကြေး သီးခြားထားသည်</small></div><div className="day-picker"><label>အလုပ်လုပ်မည့်ရက်<input type="date" value={activeDate} onChange={e => { setActiveDate(e.target.value); resetBetForm(); resetMatchForm(); }}/></label><small>ရက်ပြောင်းလျှင် စာရင်းများ မပေါင်းပါ</small></div></div><nav>{([['matches','Matches & Rules'],['ledger','လောင်းမှတ်တမ်း'],['report','Daily Report'],['analytics','Analytics'],['settings','Settings']] as const).map(([id, text]) => <button key={id} className={page === id ? 'active' : ''} onClick={() => setPage(id)}>{text}</button>)}</nav></header>{showExpiryWarning && <div className="license-warning-banner"><span>⚠️ License သက်တမ်း {licenseStatus.daysLeft === 0 ? 'ယနေ့ ကုန်ဆုံးပါမည်' : `${licenseStatus.daysLeft} ရက်သာ ကျန်တော့သည်`} (သက်တမ်းကုန်ရက်: {licenseStatus.exp ?? '—'})</span><button type="button" className="secondary" onClick={() => { setPage('settings'); setSettingsTab('general'); }}>သက်တမ်းတိုးရန် →</button></div>}{notice && <div className="notice">{notice}</div>}<div className="page-content">
-  {page === 'matches' && <>
+  {page === 'matches' && <div className="matches-workspace">
     {!onboardingDismissed && (teams.length === 0 || dayMatches.length === 0) && (
-      <section className="card onboarding-guide">
+      <section className="card onboarding-guide compact-onboarding">
         <div className="onboarding-head">
           <div>
             <p className="eyebrow">QUICK START GUIDE</p>
@@ -2710,8 +3208,12 @@ export function App() {
           </div>
           <div className={`onboarding-step ${dayMatches.length > 0 ? 'done' : ''}`}>
             <b>② Today Matches ({dayMatches.length} ပွဲ)</b>
-            <small>JSON Import သို့မဟုတ် အောက်ပါ Form ဖြင့် ယနေ့ပွဲများ ထည့်ပါ။</small>
-            <button type="button" className="secondary" onClick={() => { setBulkModalOpen(true); setBulkError(''); }}>⚡ JSON Import</button>
+            <small>API List မှ ရွေးထည့်ခြင်း၊ JSON Import သို့မဟုတ် + Match အသစ်ဖြင့် ထည့်ပါ။</small>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button type="button" className="secondary" onClick={() => void openApiMatchImport()}>🌐 API မှ Match ထည့်</button>
+              <button type="button" className="secondary" onClick={() => { setBulkModalOpen(true); setBulkError(''); }}>⚡ JSON Import</button>
+              <button type="button" className="secondary" onClick={() => { resetMatchForm(); setMatchFormModalOpen(true); }}>+ Match အသစ်</button>
+            </div>
           </div>
           <div className={`onboarding-step ${dayMatches.length > 0 && dayMatches.every(m => m.apiFixtureId) ? 'done' : ''}`}>
             <b>③ API Link &amp; Channel Sync</b>
@@ -2724,22 +3226,24 @@ export function App() {
         </div>
       </section>
     )}
-    <section className="card daily-ops-bar">
-      <div className="daily-ops-top">
-        <div>
-          <p className="eyebrow">DAILY MATCH WORKFLOW · {activeDate}</p>
-          <span className="muted" style={{ fontSize: '12px' }}>Settings ထဲဝင်စရာမလိုဘဲ ယနေ့ Match များထည့်ခြင်း၊ API ချိတ်ခြင်းနှင့် Channel များသို့ ကူးခြင်းကို ဤနေရာမှ တိုက်ရိုက်လုပ်နိုင်သည်။</span>
+    <article className="card scroll-list-card matches-full-card">
+      <div className="matches-compact-header">
+        <div className="matches-compact-title">
+          <h2>{activeDate} · {activeChannel?.name ?? activeBookmaker} Match များ ({dayMatches.length})</h2>
         </div>
-        <div className="daily-ops-actions">
+        <div className="matches-compact-actions">
+          <button type="button" onClick={() => { resetMatchForm(); setMatchFormModalOpen(true); }}>+ Match အသစ်</button>
+          <button type="button" className="secondary" onClick={() => void openApiMatchImport()}>🌐 API မှ Match ထည့်</button>
           <button type="button" className="secondary" onClick={() => { setBulkModalOpen(true); setBulkError(''); }}>⚡ JSON Import</button>
-          <button type="button" disabled={bulkApiBusy || dayMatches.length === 0} onClick={() => void bulkLinkApiMatches()}>{bulkApiBusy ? 'API ရှာနေသည်…' : '🔗 API အားလုံးချိတ်မည်'}</button>
-          {otherChannels.length > 0 && <button type="button" className="secondary" disabled={dayMatches.length === 0} onClick={openCloneModal}>📤 Channel များသို့ ကူး / Sync</button>}
-          <button type="button" className="secondary" onClick={() => setQuickTeamModalOpen(true)}>👥 + Quick Team</button>
+          <button type="button" className={dayMatches.some(m => !m.apiFixtureId) ? '' : 'secondary'} disabled={bulkApiBusy || dayMatches.length === 0} onClick={() => void bulkLinkApiMatches()}>{bulkApiBusy ? 'API ရှာနေသည်…' : '🔗 API အားလုံးချိတ်'}</button>
+          {otherChannels.length > 0 && <button type="button" className="secondary" disabled={dayMatches.length === 0} onClick={openCloneModal}>📤 Channel များသို့ ကူးမည်</button>}
+          <button type="button" className="secondary" onClick={() => setQuickTeamModalOpen(true)}>👥 + Team</button>
         </div>
       </div>
+
       {enabledChannels.length > 1 && (
-        <div className="channel-sync-strip">
-          <small>Channel Sync ({activeDate}):</small>
+        <div className="channel-sync-strip compact-sync-strip">
+          <small>Channel:</small>
           {enabledChannels.map(channel => {
             const chMatches = matches.filter(m => m.date === activeDate && m.bookmaker === channel.id);
             const linkedCount = chMatches.filter(m => m.apiFixtureId).length;
@@ -2753,234 +3257,87 @@ export function App() {
                 title="ဤ Channel သို့ ပြောင်းကြည့်ရန် နှိပ်ပါ"
               >
                 <b>{channel.name}</b>
-                <span>{chMatches.length} ပွဲ · API {linkedCount}</span>
+                <span>{chMatches.length} · API {linkedCount}</span>
               </button>
             );
           })}
         </div>
       )}
-    </section>
-    <section className="grid"><article className="card form-card"><h2>Match အသစ်နှင့် Rule သတ်မှတ်ရန်</h2><p className="muted">{activeDate} · <b>{activeChannel?.name ?? activeBookmaker}</b> အတွက် match ထည့်နေသည်။</p>{teams.length === 0 && <div className="team-warning"><span>Team list မရှိသေးပါ။</span> <button type="button" className="link" onClick={() => setQuickTeamModalOpen(true)}>+ Team အမြန်ထည့်မည်</button></div>}<form onSubmit={addMatch}><div className="form-grid"><label>Time<input type="time" value={matchForm.time} onChange={e => setMatchForm({ ...matchForm, time: e.target.value })}/></label><TeamSelect label="ဘယ်အသင်း" value={matchForm.home} teams={teams} onChange={home => setMatchForm({ ...matchForm, home })}/><TeamSelect label="ညာအသင်း" value={matchForm.away} teams={teams} onChange={away => setMatchForm({ ...matchForm, away })}/></div>{matchForm.rules.map((rule, index) => <div className="rule-box" key={rule.id}><div className="rule-head"><b>{index + 1}. Flexible rule</b>{matchForm.rules.length > 1 && <button type="button" className="link danger" onClick={() => setMatchForm({ ...matchForm, rules: matchForm.rules.filter(x => x.id !== rule.id) })}>ဖျက်</button>}</div><RuleEditor rule={rule} home={matchForm.home} away={matchForm.away} customAliases={store.settings.customRuleAliases} onSaveAlias={saveCustomRuleAlias} onChange={next => setMatchForm({ ...matchForm, rules: matchForm.rules.map(x => x.id === rule.id ? next : x) })}/></div>)}<button type="button" className="secondary" onClick={() => setMatchForm({ ...matchForm, rules: [...matchForm.rules, defaultRule('body')] })}>+ Rule ထပ်ထည့်</button><button type="submit">Match သိမ်းမည်</button></form></article><article className="card scroll-list-card"><div className="match-list-head"><h2>{activeDate} Match များ ({dayMatches.length})</h2>{otherChannels.length > 0 && <button type="button" className="secondary compact-clone-btn" disabled={dayMatches.length === 0} onClick={openCloneModal}>📤 Channel များသို့ ကူးမည်</button>}</div>{renderQuickRuleBox(true)}<div className="match-list-toolbar"><div className="match-list-search"><input value={matchListSearch} onChange={e => setMatchListSearch(e.target.value)} placeholder="🔍 Team name/code, time, league သို့ rule code ရှာရန်"/>{matchListSearch && <button type="button" className="link" onClick={() => setMatchListSearch('')}>ရှင်းမည်</button>}</div><span>{visibleMatchCards.length} / {dayMatches.length} ပွဲ</span></div><div className="card-scroll">{dayMatches.length === 0 ? <p className="muted">ဤရက်အတွက် Match မရှိသေးပါ။ အပေါ်ရှိ <b>⚡ JSON Import</b> ဖြင့် အမြန်ထည့်နိုင်သလို ဘယ်ဘက် Form မှလည်း ထည့်နိုင်သည်။</p> : visibleMatchCards.length === 0 ? <p className="empty">“{matchListSearch}” နှင့်ကိုက်ညီသော Match မတွေ့ပါ။</p> : visibleMatchCards.map(m => <MatchCard key={m.id} match={m} onSave={saveResult}/>)}</div></article></section>
-  </>}
-  {page === 'ledger' && (
-    <section className="grid">
-      <article className="card form-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <h2>{editingBetId ? 'လောင်းမှတ်တမ်း ပြင်ရန်' : 'လောင်းမှတ်တမ်း ထည့်ရန်'}</h2>
-          {editingBetId && <span className="edit-badge">Editing Mode</span>}
+
+      <div className="matches-utility-row">
+        <div className="matches-utility-rule">
+          {renderQuickRuleBox(true, false)}
         </div>
-        <p className="muted">{activeDate} အတွက် မှတ်တမ်းထည့်နေသည်။ အသင်း သို့မဟုတ် Over/Under ကို ချက်ချင်းနှိပ်၍ ရွေးချယ်နိုင်ပါသည်။</p>
-        <div className="quick-entry-box">
-          <div className="quick-entry-mode-header">
-            <div className="quick-mode-tabs" role="group" aria-label="Quick entry mode">
-              <button type="button" className={quickEntryMode === 'bet' ? 'selected' : ''} onClick={() => setQuickEntryMode('bet')}>⚡ Quick Bet</button>
-              <button type="button" className={quickEntryMode === 'rule' ? 'selected' : ''} onClick={() => setQuickEntryMode('rule')}>🔄 Quick Rule</button>
-            </div>
-            <small>{quickEntryMode === 'bet' ? <>ဥပမာ <code>chb50000</code> (BD) · <code>chu50k</code> (Up) · <code>mud5w</code> (Down)</> : <>ဥပမာ <code>chb1+80</code> (BD) · <code>cho2-60</code> (O/U) · <code>ch b1+80 o2-60</code></>}</small>
+        <div className="matches-utility-search">
+          <div className="match-list-search">
+            <input value={matchListSearch} onChange={e => setMatchListSearch(e.target.value)} placeholder="🔍 Team, time, league, rule code ရှာရန်"/>
+            {matchListSearch && <button type="button" className="link" onClick={() => setMatchListSearch('')}>ရှင်း</button>}
           </div>
-          {quickEntryMode === 'bet' ? <>
+          <span className="matches-count-pill">{visibleMatchCards.length} / {dayMatches.length} ပွဲ</span>
+        </div>
+      </div>
+
+      <div className="card-scroll matches-scroll-area">
+        {dayMatches.length === 0 ? (
+          <p className="muted" style={{ padding: '12px 0' }}>
+            ဤရက်အတွက် Match မရှိသေးပါ။ အပေါ်ရှိ <b>+ Match အသစ်</b> သို့မဟုတ် <b>⚡ JSON Import</b> ဖြင့် ထည့်နိုင်သည်။
+          </p>
+        ) : visibleMatchCards.length === 0 ? (
+          <p className="empty">“{matchListSearch}” နှင့်ကိုက်ညီသော Match မတွေ့ပါ။</p>
+        ) : (
+          visibleMatchCards.map(m => <MatchCard key={m.id} match={m} onSave={saveResult}/>)
+        )}
+      </div>
+    </article>
+  </div>}
+  {page === 'ledger' && (
+    <section className="grid ledger-grid">
+      <article className="card form-card">
+        <div className="ledger-entry-header">
+          <div>
+            <h2>လောင်းမှတ်တမ်း ထည့်ရန်</h2>
+            <p className="muted" style={{ marginBottom: 0 }}>{activeDate} · {activeChannel?.name ?? activeBookmaker}</p>
+          </div>
+          <div className="quick-mode-tabs" role="tablist" aria-label="Bet entry mode">
+            <button type="button" role="tab" aria-selected={quickEntryMode === 'bet'} className={quickEntryMode === 'bet' ? 'selected' : ''} onClick={() => setQuickEntryMode('bet')}>⚡ Quick Bet</button>
+            <button type="button" role="tab" aria-selected={quickEntryMode === 'manual'} className={quickEntryMode === 'manual' ? 'selected' : ''} onClick={() => setQuickEntryMode('manual')}>📝 Normal Bet</button>
+          </div>
+        </div>
+
+        {quickEntryMode === 'bet' ? (
+          <div className="quick-entry-box">
+            <div className="quick-entry-mode-header">
+              <b>⚡ Code ဖြင့် အမြန်ထည့်ရန်</b>
+              <small>ဥပမာ <code>chb50000</code> (BD) · <code>chu50k</code> (Up) · <code>mud5w</code> (Down)</small>
+            </div>
             <div className="quick-entry-controls"><input autoFocus value={quickEntry} onChange={e => { setQuickEntry(e.target.value); setQuickCandidates(null); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void submitQuickEntry(); } }} placeholder="team code + b/u/d + amount"/><button type="button" onClick={() => void submitQuickEntry()}>Enter ↵</button></div>
             <small><b>b</b> = Body · <b>u</b> = Up · <b>d</b> = Down · <b>k</b> = 1,000 · <b>w</b> = 10,000 · <b>l</b> = 100,000 · <b>m</b> = 1,000,000</small>
-            {insertAfterBetId && <small className="quick-insert-note">↳ Quick Entry record ကို ရွေးထားသော No. ၏နောက်သို့ ထည့်မည်</small>}
-            {quickCandidates && <div className="quick-candidates"><b>{quickCandidates.request.team.name} ပါသော match {quickCandidates.matches.length} ပွဲတွေ့သည် — တစ်ပွဲရွေးပါ</b><div>{quickCandidates.matches.map(match => <button type="button" className="secondary" key={match.id} onClick={() => void saveQuickBet(quickCandidates.request, match)}>{match.time} · {match.home} vs {match.away}</button>)}</div></div>}
-          </> : renderQuickRuleBox(true, false)}
-          <div className="quick-match-reference"><b>ဒီနေ့ Match code များ</b><div>{dayMatches.length === 0 ? <small>Match မရှိသေးပါ။</small> : dayMatches.map(match => { const homeCode = teams.find(team => team.name === match.home)?.code ?? '—'; const awayCode = teams.find(team => team.name === match.away)?.code ?? '—'; return <div className="quick-match-card" key={match.id}><span>{match.time}</span><b>{match.home} <code>{homeCode}</code></b><em>vs</em><b>{match.away} <code>{awayCode}</code></b></div>; })}</div></div>
-        </div>
-        {insertAfterBetId && <div className="late-entry-box" style={{ marginBottom: '12px' }}><b>↳ ရွေးထားသော record ၏နောက်တွင် ထည့်မည်</b><button type="button" className="link" style={{ float: 'right' }} onClick={() => setInsertAfterBetId(null)}>မထည့်တော့ပါ</button><small style={{ display: 'block', marginTop: '3px' }}>သိမ်းပြီးလျှင် နောက်က No. များ အလိုအလျောက်ရွှေ့မည်။</small></div>}
-        
-        <form onSubmit={addBet}>
-          <div>
-            <label style={{ marginBottom: '6px' }}>
-              Match ရွေးပါ
-              <input
-                type="text"
-                placeholder="🔍 အသင်းနာမည်ဖြင့် ရှာရန်..."
-                value={matchSearch}
-                onChange={e => setMatchSearch(e.target.value)}
-                style={{ marginBottom: '6px' }}
-              />
-            </label>
-            <select
-              value={betForm.matchId}
-              onChange={e => {
-                const m = dayMatches.find(x => x.id === e.target.value);
-                const activeRule = m?.rules.find(r => r.status !== 'closed') || m?.rules[0];
-                setBetForm({
-                  ...betForm,
-                  matchId: e.target.value,
-                  ruleId: activeRule?.id || '',
-                  selection: activeRule?.market === 'total' ? 'up' : 'home',
-                });
-              }}
-            >
-              <option value="">-- Match ရွေးပါ ({filteredDayMatches.length} ပွဲ) --</option>
-              {filteredDayMatches.map(m => (
-                <option value={m.id} key={m.id}>
-                  {m.time} — {m.home} vs {m.away}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {selectedMatch && (
-            <>
-              <div className="selected-match-card">
-                <span className="match-time-badge">{selectedMatch.time}</span>
-                <span className="match-teams-display">
-                  <b>{selectedMatch.home}</b> <em style={{ margin: '0 6px', color: '#68786c' }}>vs</em> <b>{selectedMatch.away}</b>
-                </span>
-              </div>
-
-              <label>
-                အကြေး (Rule) ရွေးပါ
-                <div className="rule-pills">
-                  {selectedMatch.rules.map(r => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className={`rule-pill ${betForm.ruleId === r.id ? 'selected' : ''} ${r.status === 'closed' ? 'closed' : ''}`}
-                      onClick={() => setBetForm(curr => ({
-                        ...curr,
-                        ruleId: r.id,
-                        selection: r.market === 'total' ? 'up' : bodyBaseSide(r)
-                      }))}
-                    >
-                      <span>{r.market === 'body' ? '⚽ BD' : '🎯 O/U'} <b>{r.code}</b>{r.market === 'body' && <> · {ruleBaseLabel(selectedMatch, r)} အခြေခံ</>}</span>
-                      {r.status === 'closed' && <small style={{ marginLeft: '4px', color: '#b23b36' }}>[ပိတ်]</small>}
-                    </button>
-                  ))}
-                </div>
-              </label>
-
-              {selectedRule && (
-                <label>
-                  ရွေးချယ်မှု (Selection)
-                  <div className="selection-buttons">
-                    {selectedRule.market === 'body' ? (
-                      <>
-                        <button
-                          type="button"
-                          className={`select-btn ${betForm.selection === 'home' ? 'selected' : ''}`}
-                          onClick={() => setBetForm({ ...betForm, selection: 'home' })}
-                        >
-                          <span className="team-role">အိမ်ရှင် (ဘယ်)</span>
-                          <span className="team-name">{selectedMatch.home}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={`select-btn ${betForm.selection === 'away' ? 'selected' : ''}`}
-                          onClick={() => setBetForm({ ...betForm, selection: 'away' })}
-                        >
-                          <span className="team-role">အဝေးကွင်း (ညာ)</span>
-                          <span className="team-name">{selectedMatch.away}</span>
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className={`select-btn ${betForm.selection === 'up' ? 'selected' : ''}`}
-                          onClick={() => setBetForm({ ...betForm, selection: 'up' })}
-                        >
-                          <span className="team-role">ဂိုးပေါင်း</span>
-                          <span className="team-name">⬆️ Over (အထက်)</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={`select-btn ${betForm.selection === 'down' ? 'selected' : ''}`}
-                          onClick={() => setBetForm({ ...betForm, selection: 'down' })}
-                        >
-                          <span className="team-role">ဂိုးပေါင်း</span>
-                          <span className="team-name">⬇️ Under (အောက်)</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </label>
-              )}
-
-              {selectedRule?.status === 'closed' && (
-                <div className="late-entry-box">
-                  <div className="late-entry-title">⚠️ Late Entry သတိပေးချက်</div>
-                  <p style={{ margin: '3px 0 8px', fontSize: '11px', color: '#773531' }}>
-                    ဤ rule သည် {selectedRule.closedAt ? new Date(selectedRule.closedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'ယခင်'} တွင် ပိတ်ထားပြီးဖြစ်သည်။ အရင်လက်ခံထားသော စာရင်းဖြစ်ပါက အချက်အလက်ဖြည့်ပါ။
-                  </p>
-                  <label style={{ fontSize: '12px', marginTop: '6px' }}>
-                    လက်ခံရရှိချိန် (Received Time)
-                    <input
-                      type="datetime-local"
-                      value={betForm.lateReceivedAt}
-                      onChange={e => setBetForm({ ...betForm, lateReceivedAt: e.target.value })}
-                    />
-                  </label>
-                  <label style={{ fontSize: '12px', marginTop: '6px' }}>
-                    နောက်ကျရသည့် အကြောင်းရင်း
-                    <input
-                      value={betForm.lateReason}
-                      onChange={e => setBetForm({ ...betForm, lateReason: e.target.value })}
-                      placeholder="ဥပမာ: ဖုန်းလိုင်းမမိ၍ နောက်ကျမှ သွင်းခြင်း"
-                    />
-                  </label>
-                </div>
-              )}
-            </>
-          )}
-
-          <label>
-            မှတ်ချက် / အသင်းအမည်
-            <input
-              value={betForm.note}
-              onChange={e => setBetForm({ ...betForm, note: e.target.value })}
-              placeholder="ဥပမာ: ဦးအောင်, ဖုန်းနံပါတ် သို့မဟုတ် Team name"
-            />
-          </label>
-
-          <label>
-            ထိုးငွေ (Ks)
-            <div className="amount-wrap">
-              <input
-                type="number"
-                min="1"
-                value={betForm.amount}
-                onChange={e => setBetForm({ ...betForm, amount: e.target.value })}
-                placeholder="ဥပမာ 50000"
-              />
-              {Number(betForm.amount) > 0 && (
-                <span className="amount-preview">{money(Number(betForm.amount))} Ks</span>
-              )}
-            </div>
-            <div className="quick-stakes">
-              {[5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000].map(amt => (
-                <button
-                  key={amt}
-                  type="button"
-                  className="stake-chip"
-                  onClick={() => setBetForm({ ...betForm, amount: String(amt) })}
-                >
-                  {money(amt)}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="stake-chip clear"
-                onClick={() => setBetForm({ ...betForm, amount: '' })}
-              >
-                ✕ ရှင်းမည်
-              </button>
-            </div>
-          </label>
-
-          <div className="form-actions">
-            {editingBetId && (
-              <button type="button" className="secondary" onClick={resetBetForm}>
-                ✕ မပြင်တော့ပါ
-              </button>
+            {insertAfterBetId && (
+              <small className="quick-insert-note">
+                ↳ Quick Entry record ကို ရွေးထားသော No. ၏နောက်သို့ ထည့်မည်
+                <button type="button" className="link" style={{ marginLeft: '8px', fontSize: '11px' }} onClick={() => setInsertAfterBetId(null)}>မထည့်တော့ပါ</button>
+              </small>
             )}
-            <button type="submit">
-              {editingBetId ? '💾 ပြင်ဆင်ချက် သိမ်းမည်' : '+ လောင်းမှတ်တမ်း သိမ်းမည်'}
-            </button>
+            {quickCandidates && <div className="quick-candidates"><b>{quickCandidates.request.team.name} ပါသော match {quickCandidates.matches.length} ပွဲတွေ့သည် — တစ်ပွဲရွေးပါ</b><div>{quickCandidates.matches.map(match => <button type="button" className="secondary" key={match.id} onClick={() => void saveQuickBet(quickCandidates.request, match)}>{match.time} · {match.home} vs {match.away}</button>)}</div></div>}
+            <div className="quick-match-reference"><b>ဒီနေ့ Match code များ</b><div>{dayMatches.length === 0 ? <small>Match မရှိသေးပါ။</small> : dayMatches.map(match => { const homeCode = teams.find(team => team.name === match.home)?.code ?? '—'; const awayCode = teams.find(team => team.name === match.away)?.code ?? '—'; return <div className="quick-match-card" key={match.id}><span>{match.time}</span><b>{match.home} <code>{homeCode}</code></b><em>vs</em><b>{match.away} <code>{awayCode}</code></b></div>; })}</div></div>
           </div>
-        </form>
+        ) : (
+          <form onSubmit={addBet}>
+            {insertAfterBetId && <div className="late-entry-box"><b>↳ ရွေးထားသော record ၏နောက်တွင် ထည့်မည်</b><button type="button" className="link" style={{ float: 'right' }} onClick={() => setInsertAfterBetId(null)}>မထည့်တော့ပါ</button><small style={{ display: 'block', marginTop: '3px' }}>သိမ်းပြီးလျှင် နောက်က No. များ အလိုအလျောက်ရွှေ့မည်။</small></div>}
+            {renderBetFields(
+              betForm,
+              patch => setBetForm(curr => ({ ...curr, ...patch })),
+              matchSearch,
+              setMatchSearch,
+            )}
+            <div className="form-actions">
+              {(betForm.matchId || betForm.amount || betForm.note) && (
+                <button type="button" className="secondary" onClick={resetBetForm}>✕ ရှင်းမည်</button>
+              )}
+              <button type="submit">+ လောင်းမှတ်တမ်း သိမ်းမည်</button>
+            </div>
+          </form>
+        )}
       </article>
 
       <article className="card scroll-list-card">
@@ -3699,6 +4056,451 @@ export function App() {
     <small className="viber-channel-hint" style={{ marginBottom: '12px' }}>ရှိပြီးသား Match များကို Duplicate ထပ်မထည့်ပါ။ API Link &amp; ဘက်ပြောင်း Sync ကိုသာ Update လုပ်ပေးမည် (Bets များကို မထိပါ)။</small>
     <div><button type="button" className="secondary" disabled={cloneBusy} onClick={() => setCloneModalOpen(false)}>မလုပ်တော့ပါ</button><button type="button" disabled={cloneBusy || cloneTargets.length === 0} onClick={() => void cloneMatchesToChannels()}>{cloneBusy ? 'ကူးနေသည်…' : `Channel ${cloneTargets.length} ခုသို့ ကူးမည်`}</button></div>
   </div></div>}
+  {matchFormModalOpen && <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={resetMatchForm}><div className="confirm-modal match-form-modal" onClick={e => e.stopPropagation()}>
+    <div className="match-exposure-head">
+      <div>
+        <p className="eyebrow">{editingMatchId ? 'EDIT MATCH & RULES' : 'NEW MATCH & RULES'} · {activeDate}</p>
+        <h3>{editingMatchId ? 'Match နှင့် Rule ပြင်ဆင်ရန်' : `Match အသစ်ထည့်ရန် (${activeChannel?.name ?? activeBookmaker})`}</h3>
+      </div>
+      <button type="button" className="secondary" onClick={resetMatchForm}>✕ ပိတ်မည်</button>
+    </div>
+    {teams.length === 0 && <div className="team-warning"><span>Team list မရှိသေးပါ။</span> <button type="button" className="link" onClick={() => setQuickTeamModalOpen(true)}>+ Team အမြန်ထည့်မည်</button></div>}
+    <form onSubmit={addMatch}>
+      <div className="form-grid" style={{ gridTemplateColumns: '0.7fr 1.15fr 1.15fr' }}>
+        <label>Time<input type="time" value={matchForm.time} onChange={e => setMatchForm({ ...matchForm, time: e.target.value })}/></label>
+        <TeamSelect label="ဘယ်အသင်း" value={matchForm.home} teams={teams} onChange={home => setMatchForm({ ...matchForm, home })}/>
+        <TeamSelect label="ညာအသင်း" value={matchForm.away} teams={teams} onChange={away => setMatchForm({ ...matchForm, away })}/>
+      </div>
+      {matchForm.rules.map((rule, index) => (
+        <div className="rule-box" key={rule.id}>
+          <div className="rule-head">
+            <b>{index + 1}. Flexible rule</b>
+            {matchForm.rules.length > 1 && <button type="button" className="link danger" onClick={() => setMatchForm({ ...matchForm, rules: matchForm.rules.filter(x => x.id !== rule.id) })}>ဖျက်</button>}
+          </div>
+          <RuleEditor rule={rule} home={matchForm.home} away={matchForm.away} customAliases={store.settings.customRuleAliases} onSaveAlias={saveCustomRuleAlias} onChange={next => setMatchForm({ ...matchForm, rules: matchForm.rules.map(x => x.id === rule.id ? next : x) })}/>
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: '8px', justifyContent: 'space-between', flexWrap: 'wrap', marginTop: '4px' }}>
+        <button type="button" className="secondary" onClick={() => setMatchForm({ ...matchForm, rules: [...matchForm.rules, defaultRule('body')] })}>+ Rule ထပ်ထည့်</button>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button type="button" className="secondary" onClick={resetMatchForm}>မလုပ်တော့ပါ</button>
+          <button type="submit">💾 Match သိမ်းမည်</button>
+        </div>
+      </div>
+    </form>
+  </div></div>}
+  {fixturePicker && (() => {
+    const query = fixtureFilter.trim().toLowerCase();
+    const visible = fixturePicker.fixtures.filter(fixture => !query || `${fixture.home} ${fixture.away} ${fixture.league}`.toLowerCase().includes(query)).slice(0, 100);
+    return (
+      <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={() => setFixturePicker(null)}>
+        <div className="confirm-modal api-fixture-modal" onClick={e => e.stopPropagation()}>
+          <div className="match-exposure-head">
+            <div>
+              <p className="eyebrow">LINK API FIXTURE · {fixturePicker.match.date}</p>
+              <h3>Software: {fixturePicker.match.home} <em>vs</em> {fixturePicker.match.away}</h3>
+            </div>
+            <button type="button" className="secondary" onClick={() => setFixturePicker(null)}>✕ ပိတ်မည်</button>
+          </div>
+          {otherChannels.length > 0 && (
+            <label className="check api-modal-sync-check">
+              <input type="checkbox" checked={fixtureApplyAllChannels} onChange={e => setFixtureApplyAllChannels(e.target.checked)}/>
+              ဤနေ့ ({fixturePicker.match.date}) တွင် တူညီသော Match ရှိသည့် Channel အားလုံးသို့ပါ API Link အတူထည့်/ပြင်မည်
+            </label>
+          )}
+          <div className="api-modal-toolbar">
+            <input autoFocus value={fixtureFilter} onChange={e => setFixtureFilter(e.target.value)} placeholder="🔍 English team or league name ရှာပါ"/>
+            <input type="date" value={fixturePicker.searchDate} onChange={e => setFixturePicker({ ...fixturePicker, searchDate: e.target.value })}/>
+            <button type="button" className="secondary" disabled={fixturePickerLoading} onClick={() => void searchApiFixtureDate()}>{fixturePickerLoading ? 'ရှာနေသည်…' : '🔄 အသစ်ပြန်ယူမည်'}</button>
+          </div>
+          <small className="muted" style={{ display: 'block', margin: '4px 0 8px' }}>
+            API Match ၏ Home/Away နှင့် Software ၏ ဘယ်/ညာကို နှိုင်းပြီး ချိတ်နည်းရွေးပါ (မှားလျှင် result ပြောင်းပြန်ဖြစ်နိုင်သည်)။
+          </small>
+          <div className="table-wrap api-modal-table-wrap">
+            <table>
+              <thead><tr><th>MM Time</th><th>League</th><th>API Match</th><th>Status</th><th>Mapping ရွေးရန်</th></tr></thead>
+              <tbody>
+                {visible.map(fixture => (
+                  <tr key={fixture.id}>
+                    <td>{new Date(fixture.kickoffAt).toLocaleString('en-GB', { timeZone: 'Asia/Yangon', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+                    <td><small>{fixture.league}</small></td>
+                    <td><b>{fixture.home}</b> vs <b>{fixture.away}</b></td>
+                    <td>{fixture.status}</td>
+                    <td>
+                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'nowrap' }}>
+                        <button type="button" style={{ margin: 0, padding: '6px 9px', fontSize: '11px' }} onClick={() => void chooseApiFixture(fixture, false)}>API အစဉ်အတိုင်း</button>
+                        <button type="button" className="secondary" style={{ margin: 0, padding: '6px 9px', fontSize: '11px' }} onClick={() => void chooseApiFixture(fixture, true)}>ဘယ်/ညာ ပြောင်းချိတ်</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {visible.length === 0 && <tr><td colSpan={5} className="empty">ကိုက်ညီသော fixture မတွေ့ပါ။ English အသင်းနာမည် တစ်စိတ်တစ်ပိုင်းဖြင့် ရှာပါ။</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  })()}
+  {apiImportModalOpen && (() => {
+    const leagues = [...new Set(apiImportFixtures.map(f => f.league).filter(Boolean))].sort();
+    const q = apiImportSearch.trim().toLowerCase();
+    const visibleFixtures = apiImportFixtures.filter(f => {
+      if (apiImportLeague !== 'ALL' && f.league !== apiImportLeague) return false;
+      if (apiImportUpcomingOnly && finalApiStatuses.has(f.status)) return false;
+      if (!q) return true;
+      return `${f.home} ${f.away} ${f.league} ${f.status}`.toLowerCase().includes(q);
+    });
+    const effectiveTargets = (apiImportTargets ?? [activeBookmaker]).filter(id => enabledChannels.some(c => c.id === id));
+    const selectedFixturesList = apiImportSelectedIds
+      .map(id => apiImportPool[id] ?? apiImportFixtures.find(f => f.id === id))
+      .filter((f): f is ApiFixture => Boolean(f))
+      .sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt));
+    const applyDefaultRulesToAll = () => {
+      const bd = apiImportBdCode.trim().toUpperCase();
+      const ou = apiImportOuCode.trim().toUpperCase();
+      setApiImportError('');
+      setApiImportDrafts(prev => {
+        const next = { ...prev };
+        for (const id of apiImportSelectedIds) {
+          next[id] = {
+            ...(next[id] ?? { bodyBaseSide: 'home', provisional: apiImportProvisional }),
+            bdCode: bd,
+            ouCode: ou,
+            provisional: apiImportProvisional,
+          };
+        }
+        return next;
+      });
+    };
+    return (
+      <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={() => setApiImportModalOpen(false)}>
+        <div className="confirm-modal api-fixture-modal" onClick={e => e.stopPropagation()}>
+          <div className="match-exposure-head">
+            <div>
+              <p className="eyebrow">
+                {apiImportStep === 'select'
+                  ? `STEP 1 / 2 · SELECT MATCHES · ${activeDate}`
+                  : `STEP 2 / 2 · SET RULES (${selectedFixturesList.length} MATCHES) · ${activeDate}`}
+              </p>
+              <h3>
+                {apiImportStep === 'select'
+                  ? '🌐 API List မှ Match & Team များ ရွေးချယ်ရန်'
+                  : '⚙️ Match တစ်ပွဲချင်းစီအတွက် BD / O/U Rule သတ်မှတ်ရန်'}
+              </h3>
+            </div>
+            <button type="button" className="secondary" onClick={() => setApiImportModalOpen(false)}>✕ ပိတ်မည်</button>
+          </div>
+          {apiImportStep === 'select' ? <>
+            <div className="api-modal-toolbar">
+              <input value={apiImportSearch} onChange={e => setApiImportSearch(e.target.value)} placeholder="🔍 Team or League name ရှာရန်..."/>
+              <select value={apiImportLeague} onChange={e => setApiImportLeague(e.target.value)}>
+                <option value="ALL">All Leagues ({leagues.length})</option>
+                {leagues.map(lg => <option key={lg} value={lg}>{lg}</option>)}
+              </select>
+              <button type="button" className="secondary" disabled={apiImportLoading} onClick={() => void loadApiImportList(apiImportRangeMode, apiImportCustomDate, true)}>
+                {apiImportLoading ? 'Loading…' : '🔄 Refresh'}
+              </button>
+            </div>
+            <div className="api-import-meta-row">
+              <div className="api-range-pills" role="group" aria-label="Match date window">
+                {(
+                  [
+                    ['night_window', `🌙 ယနေ့+မနက် (${activeDate.slice(5)} → ${nextDate(activeDate).slice(5)} 12:00)`],
+                    ['active_day', `📅 ${activeDate}`],
+                    ['tomorrow', `☀️ မနက်ဖြန် (${nextDate(activeDate)})`],
+                    ['custom', '🗓 Date ရွေးမည်'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`btn-swap-order ${apiImportRangeMode === mode ? 'active-range' : ''}`}
+                    onClick={() => {
+                      setApiImportRangeMode(mode);
+                      void loadApiImportList(mode, apiImportCustomDate, false);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {apiImportRangeMode === 'custom' && (
+                  <input
+                    type="date"
+                    style={{ width: 'auto', padding: '4px 8px', fontSize: '12px' }}
+                    value={apiImportCustomDate}
+                    onChange={e => {
+                      const d = e.target.value;
+                      setApiImportCustomDate(d);
+                      if (d) void loadApiImportList('custom', d, false);
+                    }}
+                  />
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <label className="check" style={{ margin: 0 }}>
+                  <input type="checkbox" checked={apiImportUpcomingOnly} onChange={e => setApiImportUpcomingOnly(e.target.checked)}/>
+                  မပြီးသေးသောပွဲများသာ
+                </label>
+                <small className="muted">တွေ့ရှိ: <b>{visibleFixtures.length}</b> · ရွေးထားသည်: <b>{apiImportSelectedIds.length}</b> (<b>{activeDate}</b> စာရင်းထဲသိမ်းမည်)</small>
+              </div>
+            </div>
+            <div className="table-wrap api-modal-table-wrap">
+              {apiImportLoading && apiImportFixtures.length === 0 ? (
+                <p className="empty">API fixtures ရယူနေသည်…</p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th style={{ width: '36px' }}>ရွေး</th>
+                      <th>MM Time</th>
+                      <th>League</th>
+                      <th>Software Order (ဘယ် vs ညာ)</th>
+                      <th>Side Order</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleFixtures.map(f => {
+                      const checked = apiImportSelectedIds.includes(f.id);
+                      const swapped = Boolean(apiImportSwappedIds[f.id]);
+                      const homeKnown = resolveApiKnownTeam(f.homeId, f.home);
+                      const awayKnown = resolveApiKnownTeam(f.awayId, f.away);
+                      const leftName = swapped ? (awayKnown?.name ?? f.away) : (homeKnown?.name ?? f.home);
+                      const rightName = swapped ? (homeKnown?.name ?? f.home) : (awayKnown?.name ?? f.away);
+                      const existsInActive = Boolean(findSameMatchInChannel(dayMatches, leftName, rightName, f.id));
+                      const mmTime = mmTimeHHMM(f.kickoffAt);
+                      const koDate = kickoffLocalDate(f.kickoffAt);
+                      return (
+                        <tr key={f.id} className={checked ? 'analytics-selected-row' : undefined}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              style={{ width: 'auto' }}
+                              checked={checked}
+                              onChange={e => setApiImportSelectedIds(curr => e.target.checked ? [...new Set([...curr, f.id])] : curr.filter(id => id !== f.id))}
+                            />
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <b>{mmTime}</b>
+                            {koDate && koDate !== activeDate && <small style={{ color: '#8a5b16' }}>↳ {koDate.slice(5)}</small>}
+                          </td>
+                          <td><small>{f.league}</small></td>
+                          <td>
+                            <b>{leftName}</b> <em style={{ fontStyle: 'normal', color: '#7a8d7d' }}>vs</em> <b>{rightName}</b>
+                            {existsInActive && <span className="compact-nextday-badge" style={{ marginLeft: '6px' }}>ရှိပြီး</span>}
+                            <small>API: {f.home} vs {f.away}</small>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className={`btn-swap-order ${swapped ? 'swapped' : ''}`}
+                              onClick={() => setApiImportSwappedIds(curr => ({ ...curr, [f.id]: !curr[f.id] }))}
+                            >
+                              {swapped ? '↔ ဘယ်/ညာ ပြောင်းထား' : 'API အစဉ် (Home←Left)'}
+                            </button>
+                          </td>
+                          <td>{f.status}</td>
+                        </tr>
+                      );
+                    })}
+                    {visibleFixtures.length === 0 && (
+                      <tr><td colSpan={6} className="empty">ကိုက်ညီသော fixture မတွေ့ပါ။</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div className="api-import-footer">
+              <div className="api-import-rules">
+                <label>Default BD Rule<input value={apiImportBdCode} onChange={e => { setApiImportBdCode(e.target.value); setApiImportError(''); }} placeholder="ဥပမာ 1+80"/></label>
+                <label>Default O/U Rule<input value={apiImportOuCode} onChange={e => { setApiImportOuCode(e.target.value); setApiImportError(''); }} placeholder="ဥပမာ 2-60"/></label>
+                <label className="check" style={{ margin: '0 0 8px' }}>
+                  <input type="checkbox" checked={apiImportProvisional} onChange={e => setApiImportProvisional(e.target.checked)}/>
+                  ယာယီ Default Rule ဖြင့်စမည်
+                </label>
+              </div>
+              {apiImportError && <div className="bulk-error" style={{ marginTop: '4px' }}>{apiImportError}</div>}
+              <div className="api-import-actions">
+                <button type="button" className="secondary" onClick={() => setApiImportModalOpen(false)}>မလုပ်တော့ပါ</button>
+                <button type="button" disabled={apiImportSelectedIds.length === 0} onClick={goToApiImportRulesStep}>
+                  နောက်တစ်ဆင့် → Rule များသတ်မှတ်မည် ({apiImportSelectedIds.length} ပွဲ)
+                </button>
+              </div>
+            </div>
+          </> : <>
+            <datalist id="fbpos-bd-presets">{BODY_ODDS_PRESETS.map(p => <option key={p.code} value={p.code}>{p.label}</option>)}</datalist>
+            <datalist id="fbpos-ou-presets">{TOTAL_ODDS_PRESETS.map(p => <option key={p.code} value={p.code}>{p.label}</option>)}</datalist>
+            <div className="api-import-meta-row">
+              <small className="muted">Match တစ်ပွဲချင်းစီ၏ <b>BD</b> နှင့် <b>O/U</b> rule code (ဥပမာ <code>1+80</code>, <code>2-60</code>, <code>D</code>, <code>=-50</code>, <code>0.5</code>) ကို ရိုက်ထည့်ပါ (Tab နှိပ်ပြီး ဆက်ရိုက်နိုင်သည်)။</small>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <button type="button" className="secondary" style={{ margin: 0, padding: '5px 9px', fontSize: '11px' }} onClick={applyDefaultRulesToAll}>
+                  အားလုံးကို Default ({apiImportBdCode || '—'} / {apiImportOuCode || '—'}) ဖြည့်မည်
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  style={{ margin: 0, padding: '5px 9px', fontSize: '11px' }}
+                  onClick={() => setApiImportDrafts(prev => {
+                    const next = { ...prev };
+                    const anyConfirmed = selectedFixturesList.some(f => !(next[f.id]?.provisional ?? true));
+                    for (const f of selectedFixturesList) {
+                      next[f.id] = { ...(next[f.id] ?? { bdCode: apiImportBdCode, ouCode: apiImportOuCode, bodyBaseSide: 'home', provisional: true }), provisional: anyConfirmed };
+                    }
+                    return next;
+                  })}
+                >
+                  All ယာယီ / အတည် ပြောင်း
+                </button>
+              </div>
+            </div>
+            <div className="table-wrap api-modal-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Match (ဘယ် vs ညာ)</th>
+                    <th>BD အခြေခံ</th>
+                    <th>BD Rule</th>
+                    <th>O/U Rule</th>
+                    <th>ယာယီ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedFixturesList.map(f => {
+                    const swapped = Boolean(apiImportSwappedIds[f.id]);
+                    const homeKnown = resolveApiKnownTeam(f.homeId, f.home);
+                    const awayKnown = resolveApiKnownTeam(f.awayId, f.away);
+                    const leftName = swapped ? (awayKnown?.name ?? f.away) : (homeKnown?.name ?? f.home);
+                    const rightName = swapped ? (homeKnown?.name ?? f.home) : (awayKnown?.name ?? f.away);
+                    const draft = apiImportDrafts[f.id] ?? {
+                      bdCode: apiImportBdCode,
+                      ouCode: apiImportOuCode,
+                      bodyBaseSide: 'home' as BodyBaseSide,
+                      provisional: apiImportProvisional,
+                    };
+                    const bdTrim = draft.bdCode.trim().toUpperCase();
+                    const ouTrim = draft.ouCode.trim().toUpperCase();
+                    const parsedBd = bdTrim ? parseMyanmarOdds(bdTrim, store?.settings.customRuleAliases) : null;
+                    const parsedOu = ouTrim ? parseMyanmarOdds(ouTrim, store?.settings.customRuleAliases) : null;
+                    const bdInvalid = Boolean(bdTrim) && !parsedBd;
+                    const ouInvalid = Boolean(ouTrim) && !parsedOu;
+                    const updateDraft = (patch: Partial<typeof draft>) => {
+                      setApiImportError('');
+                      setApiImportDrafts(prev => ({ ...prev, [f.id]: { ...draft, ...patch } }));
+                    };
+                    return (
+                      <tr key={f.id}>
+                        <td style={{ whiteSpace: 'nowrap' }}><b>{mmTimeHHMM(f.kickoffAt)}</b></td>
+                        <td>
+                          <div><b>{leftName}</b> <em style={{ fontStyle: 'normal', color: '#7a8d7d' }}>vs</em> <b>{rightName}</b></div>
+                          <button
+                            type="button"
+                            className={`btn-swap-order ${swapped ? 'swapped' : ''}`}
+                            style={{ marginTop: '4px', padding: '3px 7px', fontSize: '10px' }}
+                            onClick={() => setApiImportSwappedIds(curr => ({ ...curr, [f.id]: !curr[f.id] }))}
+                          >
+                            {swapped ? '↔ ဘယ်/ညာ ပြောင်းထား' : '↔ ဘယ်/ညာ ပြောင်း'}
+                          </button>
+                        </td>
+                        <td>
+                          <select
+                            className="api-step2-select"
+                            value={draft.bodyBaseSide}
+                            onChange={e => updateDraft({ bodyBaseSide: e.target.value as BodyBaseSide })}
+                          >
+                            <option value="home">{leftName} (ဘယ်)</option>
+                            <option value="away">{rightName} (ညာ)</option>
+                          </select>
+                        </td>
+                        <td>
+                          <input
+                            list="fbpos-bd-presets"
+                            className={`api-step2-code-input ${bdInvalid ? 'invalid' : ''}`}
+                            value={draft.bdCode}
+                            onChange={e => updateDraft({ bdCode: e.target.value })}
+                            placeholder="1+80"
+                          />
+                          {bdTrim && (
+                            <small className={`api-step2-hint ${bdInvalid ? 'invalid' : ''}`}>
+                              {parsedBd ? `✓ L:${parsedBd.line} · ${formatBandSummary(parsedBd.equal)}` : '⚠ Unknown'}
+                            </small>
+                          )}
+                        </td>
+                        <td>
+                          <input
+                            list="fbpos-ou-presets"
+                            className={`api-step2-code-input ${ouInvalid ? 'invalid' : ''}`}
+                            value={draft.ouCode}
+                            onChange={e => updateDraft({ ouCode: e.target.value })}
+                            placeholder="2-60"
+                          />
+                          {ouTrim && (
+                            <small className={`api-step2-hint ${ouInvalid ? 'invalid' : ''}`}>
+                              {parsedOu ? `✓ L:${parsedOu.line} · ${formatBandSummary(parsedOu.equal)}` : '⚠ Unknown'}
+                            </small>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            style={{ width: 'auto' }}
+                            checked={draft.provisional}
+                            onChange={e => updateDraft({ provisional: e.target.checked })}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="api-import-footer">
+              {enabledChannels.length > 1 && (
+                <div className="viber-channel-selector" style={{ margin: '0' }}>
+                  <div className="analytics-filter-head" style={{ marginBottom: '4px' }}>
+                    <span className="viber-channel-selector-title" style={{ margin: 0 }}>
+                      ထည့်မည့် Channel များ ({effectiveTargets.length}/{enabledChannels.length})
+                    </span>
+                    <button type="button" className="link" onClick={() => setApiImportTargets(enabledChannels.map(c => c.id))}>Channel အားလုံးရွေး</button>
+                  </div>
+                  <div className="viber-channel-chips">
+                    {enabledChannels.map(channel => {
+                      const checked = effectiveTargets.includes(channel.id);
+                      return (
+                        <label key={channel.id} className={`viber-channel-chip ${checked ? 'active' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={e => {
+                              const next = e.target.checked
+                                ? [...new Set([...effectiveTargets, channel.id])]
+                                : effectiveTargets.filter(id => id !== channel.id);
+                              setApiImportTargets(next);
+                            }}
+                          />
+                          <span>{channel.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {apiImportError && <div className="bulk-error" style={{ marginTop: '4px' }}>{apiImportError}</div>}
+              <div className="api-import-actions">
+                <button type="button" className="secondary" onClick={() => { setApiImportError(''); setApiImportStep('select'); }}>
+                  ← နောက်သို့ (Match ပြန်ရွေး)
+                </button>
+                <button type="button" onClick={() => void confirmApiMatchImport()}>
+                  ✓ Match ({selectedFixturesList.length}) ပွဲ + Team အားလုံးသိမ်းမည်
+                </button>
+              </div>
+            </div>
+          </>}
+        </div>
+      </div>
+    );
+  })()}
   {bulkModalOpen && <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={() => setBulkModalOpen(false)}><div className="confirm-modal bulk-modal" onClick={e => e.stopPropagation()}>
     <div className="match-exposure-head">
       <div>
@@ -3778,6 +4580,36 @@ export function App() {
       </form>
     </div></div>;
   })()}
+  {editBetDraft && (() => {
+    const editingRowBet = bets.find(b => b.id === editBetDraft.betId);
+    const closeEditBetModal = () => { setEditBetDraft(null); setEditMatchSearch(''); };
+    return (
+      <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={closeEditBetModal}>
+        <div className="confirm-modal edit-bet-modal" onClick={e => e.stopPropagation()}>
+          <div className="edit-bet-modal-head">
+            <div>
+              <p className="eyebrow">EDIT BET RECORD</p>
+              <h3>✏️ လောင်းမှတ်တမ်း ပြင်ရန်</h3>
+            </div>
+            <button type="button" className="secondary" onClick={closeEditBetModal}>✕ ပိတ်မည်</button>
+          </div>
+          <form onSubmit={saveEditedBet}>
+            {renderBetFields(
+              editBetDraft,
+              patch => setEditBetDraft(curr => curr ? { ...curr, ...patch } : null),
+              editMatchSearch,
+              setEditMatchSearch,
+              editingRowBet?.ruleSnapshot,
+            )}
+            <div className="form-actions">
+              <button type="button" className="secondary" onClick={closeEditBetModal}>✕ မပြင်တော့ပါ</button>
+              <button type="submit">💾 ပြင်ဆင်ချက် သိမ်းမည်</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  })()}
   {confirmation && <div className="confirm-overlay" role="dialog" aria-modal="true"><div className="confirm-modal"><h3>အတည်ပြုပါ</h3><p>{confirmation.message}</p><div><button type="button" className="secondary" onClick={() => closeConfirm(false)}>မလုပ်တော့ပါ</button><button type="button" autoFocus onClick={() => closeConfirm(true)}>အတည်ပြုမည်</button></div></div></div>}</main>;
 }
 function MatchCard({ match, onSave }: { match: Match; onSave: (m: Match, h: string, a: string, p: boolean) => void }) {
@@ -3794,7 +4626,66 @@ function MatchCard({ match, onSave }: { match: Match; onSave: (m: Match, h: stri
   const kickoffDate = kickoffLocalDate(match.kickoffAt);
   const mappedApiHome = match.apiSidesReversed ? match.apiAway : match.apiHome;
   const mappedApiAway = match.apiSidesReversed ? match.apiHome : match.apiAway;
-  return <div className="match" style={{ alignItems: 'flex-start' }}><div style={{ flex: 1 }}><b>{match.time} · {match.home} <em>vs</em> {match.away}</b>{kickoffDate && kickoffDate !== match.date && <small style={{ display: 'block', color: '#8a5b16', marginTop: '3px' }}>↳ တကယ်ကန်မည့်ရက် {kickoffDate} မနက်အစောပိုင်း · Report date {match.date}</small>}{match.apiFixtureId ? <div className="match-api-pill" data-final={finalApiStatuses.has(match.apiStatus ?? '') ? 'true' : 'false'}><span>✓ API #{match.apiFixtureId} · {match.apiLeague} · <b>{match.apiStatus || 'NS'}</b>{match.resultSource === 'api-football' ? ' · Auto' : ''}</span><small>ဘယ် ({match.home}) ← <b>{mappedApiHome || '?'}</b> · ညာ ({match.away}) ← <b>{mappedApiAway || '?'}</b></small></div> : <small style={{ display: 'block', color: '#a13c35', marginTop: '4px' }}>⚠ API fixture မချိတ်ရသေးပါ</small>}<div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '7px' }}>{match.rules.map(r => <div key={r.id} style={{ border: `1px solid ${r.status === 'closed' ? '#d7c7c5' : r.provisional ? '#e8ab3e' : '#9bc28a'}`, background: r.status === 'closed' ? '#fbf5f4' : r.provisional ? '#fff7e7' : '#f2f8ed', borderRadius: '6px', padding: '5px 7px', fontSize: '11px' }}><b>{r.market === 'body' ? 'BD' : 'O/U'} {r.code}</b>{r.market === 'body' && <> · <span>အခြေခံ: {ruleBaseLabel(match, r)}</span></>} · {r.status === 'closed' ? 'ပိတ်' : r.provisional ? 'ယာယီ · အကြေးမထွက်သေး' : 'အတည် · ဖွင့်'}<small style={{ display: 'block', marginTop: '2px', color: '#627563' }}>အောက် {describe(r.below)} · တိတိ {describe(r.equal)} · အထက် {describe(r.above)}</small></div>)}</div></div><div className="result match-card-actions"><div className="match-action-row" style={group}><span style={{ fontSize: '11px', color: '#607565', fontWeight: 700 }}>RESULT</span><input type="number" min="0" disabled={p} value={h} onChange={e => setH(e.target.value)}/><span>:</span><input type="number" min="0" disabled={p} value={a} onChange={e => setA(e.target.value)}/><label className="check"><input type="checkbox" checked={p} onChange={e => setP(e.target.checked)}/>P:P</label><button style={compact} onClick={() => onSave(match, h, a, p)}>သိမ်း</button></div><div className="match-action-row" style={group}><button style={compact} className="secondary" onClick={() => void actions.linkApiFixture(match)}>{match.apiFixtureId ? '🔗 API ပြောင်း' : '🔗 API ချိတ်'}</button>{match.apiFixtureId && <button style={compact} className="secondary" title="API ဘယ်/ညာ ပြောင်းပြီး Channel အားလုံးသို့ Sync လုပ်မည်" onClick={() => void actions.toggleApiSides(match)}>🔄 ဘက်ပြောင်း (All)</button>}<span className="match-action-sep">|</span><span style={{ fontSize: '11px', color: '#607565', fontWeight: 700 }}>ကြေး:</span><button style={compact} className="secondary" onClick={() => startChange(['body'])}>BD</button><button style={compact} className="secondary" onClick={() => startChange(['total'])}>O/U</button><button style={compact} className="secondary" onClick={() => startChange(['body', 'total'])}>Both</button><span className="match-action-sep">|</span><button style={compact} className="secondary" onClick={() => actions.editMatch(match)}>ပြင်</button><button style={{ ...compact, background: '#a13c35' }} onClick={() => void actions.deleteMatch(match)}>ဖျက်</button></div>{drafts && <div style={{ width: '100%', background: '#f5f8f0', border: '1px solid #bdd6ad', borderRadius: '8px', padding: '10px' }}><b style={{ fontSize: '12px' }}>Rule အသစ် — ပိတ်မည့်အကြေးကို confirm မလုပ်မီ ပြင်ပါ</b>{drafts.map(rule => <RuleEditor key={rule.id} rule={rule} home={match.home} away={match.away} customAliases={actions.customAliases} onSaveAlias={actions.saveCustomRuleAlias} onChange={next => setDrafts(current => current?.map(x => x.id === rule.id ? next : x) ?? null)}/>)}<button style={compact} className="secondary" onClick={() => setDrafts(null)}>Cancel</button><button style={compact} onClick={async () => { if (await actions.commitRuleChange(match, drafts)) setDrafts(null); }}>Confirm & ဖွင့်</button></div>}</div></div>;
+  return <div className="match compact-match-card">
+    <div className="compact-match-info">
+      <div className="compact-match-top">
+        <span className="compact-match-time">{match.time}</span>
+        <b className="compact-match-teams">{match.home} <em>vs</em> {match.away}</b>
+        {kickoffDate && kickoffDate !== match.date && <span className="compact-nextday-badge">↳ {kickoffDate.slice(5)} မနက်</span>}
+        {match.apiFixtureId ? (
+          <span className="compact-api-badge" data-final={finalApiStatuses.has(match.apiStatus ?? '') ? 'true' : 'false'}>
+            ✓ #{match.apiFixtureId} · {match.apiStatus || 'NS'} · {match.home}←{mappedApiHome || '?'} | {match.away}←{mappedApiAway || '?'}
+          </span>
+        ) : (
+          <span className="compact-api-missing">⚠ API မချိတ်ရသေး</span>
+        )}
+      </div>
+      <div className="compact-rules-row">
+        {match.rules.map(r => (
+          <div
+            key={r.id}
+            className={`compact-rule-chip ${r.status === 'closed' ? 'closed' : r.provisional ? 'provisional' : 'active'}`}
+            title={`အောက် ${describe(r.below)} · တိတိ ${describe(r.equal)} · အထက် ${describe(r.above)}`}
+          >
+            <b>{r.market === 'body' ? 'BD' : 'O/U'} {r.code}</b>
+            {r.market === 'body' && <span>({ruleBaseLabel(match, r)})</span>}
+            {r.status === 'closed' ? <em>[ပိတ်]</em> : r.provisional ? <em>[ယာယီ]</em> : null}
+            <small>အောက် {describe(r.below)} · တိတိ {describe(r.equal)} · အထက် {describe(r.above)}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+    <div className="result compact-match-controls">
+      <div className="match-action-row" style={group}>
+        <span style={{ fontSize: '11px', color: '#607565', fontWeight: 700 }}>RESULT</span>
+        <input type="number" min="0" disabled={p} value={h} onChange={e => setH(e.target.value)}/>
+        <span>:</span>
+        <input type="number" min="0" disabled={p} value={a} onChange={e => setA(e.target.value)}/>
+        <label className="check"><input type="checkbox" checked={p} onChange={e => setP(e.target.checked)}/>P:P</label>
+        <button style={compact} onClick={() => onSave(match, h, a, p)}>သိမ်း</button>
+      </div>
+      <div className="match-action-row" style={group}>
+        <button style={compact} className="secondary" onClick={() => void actions.linkApiFixture(match)}>{match.apiFixtureId ? '🔗 API ပြောင်း' : '🔗 API ချိတ်'}</button>
+        {match.apiFixtureId && <button style={compact} className="secondary" title="API ဘယ်/ညာ ပြောင်းပြီး Channel အားလုံးသို့ Sync လုပ်မည်" onClick={() => void actions.toggleApiSides(match)}>🔄 ဘက်ပြောင်း</button>}
+        <span className="match-action-sep">|</span>
+        <span style={{ fontSize: '11px', color: '#607565', fontWeight: 700 }}>ကြေး:</span>
+        <button style={compact} className="secondary" onClick={() => startChange(['body'])}>BD</button>
+        <button style={compact} className="secondary" onClick={() => startChange(['total'])}>O/U</button>
+        <button style={compact} className="secondary" onClick={() => startChange(['body', 'total'])}>Both</button>
+        <span className="match-action-sep">|</span>
+        <button style={compact} className="secondary" onClick={() => actions.editMatch(match)}>ပြင်</button>
+        <button style={{ ...compact, background: '#a13c35', color: '#fff' }} onClick={() => void actions.deleteMatch(match)}>ဖျက်</button>
+      </div>
+    </div>
+    {drafts && (
+      <div style={{ flexBasis: '100%', background: '#f5f8f0', border: '1px solid #bdd6ad', borderRadius: '8px', padding: '10px', marginTop: '4px' }}>
+        <b style={{ fontSize: '12px' }}>Rule အသစ် — ပိတ်မည့်အကြေးကို confirm မလုပ်မီ ပြင်ပါ</b>
+        {drafts.map(rule => <RuleEditor key={rule.id} rule={rule} home={match.home} away={match.away} customAliases={actions.customAliases} onSaveAlias={actions.saveCustomRuleAlias} onChange={next => setDrafts(current => current?.map(x => x.id === rule.id ? next : x) ?? null)}/>)}
+        <button style={compact} className="secondary" onClick={() => setDrafts(null)}>Cancel</button>
+        <button style={compact} onClick={async () => { if (await actions.commitRuleChange(match, drafts)) setDrafts(null); }}>Confirm &amp; ဖွင့်</button>
+      </div>
+    )}
+  </div>;
 }
 function LedgerTable({ rows, settings, view, totals, onInsertAfter, sortable = false, sortMode: controlledSortMode, onSortModeChange }: { rows: Settlement[]; settings: BookmakerSettings; view: ViewMode; totals?: ReportTotals; onInsertAfter?: (settlement: Settlement) => void; sortable?: boolean; sortMode?: 'latest' | 'ledger'; onSortModeChange?: (mode: 'latest' | 'ledger') => void }) {
   const [filterText, setFilterText] = useState('');
