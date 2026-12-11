@@ -323,9 +323,15 @@ async function loadStore(): Promise<Store> {
     return emptyStore();
   }
 }
+let storeSaveQueue: Promise<void> = Promise.resolve();
 async function saveStore(store: Store) {
-  await mkdir(app.getPath("userData"), { recursive: true });
-  await writeFile(dataPath(), JSON.stringify(store, null, 2), "utf8");
+  const payload = JSON.stringify(store);
+  const task = storeSaveQueue.then(async () => {
+    await mkdir(app.getPath("userData"), { recursive: true });
+    await writeFile(dataPath(), payload, "utf8");
+  });
+  storeSaveQueue = task.catch(() => undefined);
+  return task;
 }
 function syncAutomationRuntime(enabled: boolean) {
   // Viber delivery drives the desktop UI, so the display must remain awake as

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AiConfigSource, AiConfigView, ApiFixture, Band, Bet, BodyBaseSide, Bookmaker, BookmakerSettings, Channel, CommonVoiceKey, CustomRuleAlias, FixtureApiConfig, FixtureApiSource, LicenseStatus, Market, Match, Outcome, Rule, SavedAiReportPreset, Selection, Settlement, Store, Team, TransferPackage, TransferTeam, ViewMode } from '../shared/models';
 import { BODY_ODDS_PRESETS, TOTAL_ODDS_PRESETS, formatBandSummary, parseMyanmarOdds } from '../shared/odds';
 import { channelName, escapeHtml, fallbackSummarySettings, getChannelSettings, marketLabel, money, viewResult, type ViewResult } from '../shared/reportUtils';
@@ -500,8 +500,8 @@ export function App() {
   const [newChannelName, setNewChannelName] = useState('');
   const [newChannelMode, setNewChannelMode] = useState<'direct' | 'summary'>('direct');
   const [matchForm, setMatchForm] = useState({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] as Rule[] }); const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
-  const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editBetDraft, setEditBetDraft] = useState<(typeof betForm & { betId: string }) | null>(null); const [editMatchSearch, setEditMatchSearch] = useState(''); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntryMode, setQuickEntryMode] = useState<'bet' | 'manual'>('bet'); const [quickEntry, setQuickEntry] = useState(''); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [quickRuleInput, setQuickRuleInput] = useState(''); const [quickRuleCandidates, setQuickRuleCandidates] = useState<{ request: QuickRuleRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState(''); const [apiKeyConfigured, setApiKeyConfigured] = useState(false); const [fixtureConfig, setFixtureConfig] = useState<FixtureApiConfig | null>(null); const [serverUrlInput, setServerUrlInput] = useState(''); const [apiMessage, setApiMessage] = useState(''); const [automationBusy, setAutomationBusy] = useState(false); const [nextAutomationCheckAt, setNextAutomationCheckAt] = useState<number | null>(null); const [automationClock, setAutomationClock] = useState(Date.now()); const [viberSendBusy, setViberSendBusy] = useState(false);
+  const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editBetDraft, setEditBetDraft] = useState<(typeof betForm & { betId: string }) | null>(null); const [editMatchSearch, setEditMatchSearch] = useState(''); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntryMode, setQuickEntryMode] = useState<'bet' | 'manual'>('bet'); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [quickRuleInput, setQuickRuleInput] = useState(''); const [quickRuleCandidates, setQuickRuleCandidates] = useState<{ request: QuickRuleRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState(''); const [apiKeyConfigured, setApiKeyConfigured] = useState(false); const [fixtureConfig, setFixtureConfig] = useState<FixtureApiConfig | null>(null); const [serverUrlInput, setServerUrlInput] = useState(''); const [apiMessage, setApiMessage] = useState(''); const [automationBusy, setAutomationBusy] = useState(false); const [nextAutomationCheckAt, setNextAutomationCheckAt] = useState<number | null>(null); const [viberSendBusy, setViberSendBusy] = useState(false);
   const [fixturePicker, setFixturePicker] = useState<{ match: Match; fixtures: ApiFixture[]; rangeMode: 'night_window' | 'active_day' | 'tomorrow' | 'custom'; searchDate: string; league: string; upcomingOnly: boolean } | null>(null); const [fixtureFilter, setFixtureFilter] = useState(''); const [fixturePickerLoading, setFixturePickerLoading] = useState(false); const [fixtureApplyAllChannels, setFixtureApplyAllChannels] = useState(true);
   const [apiImportModalOpen, setApiImportModalOpen] = useState(false); const [apiImportStep, setApiImportStep] = useState<'select' | 'rules'>('select'); const [apiImportLoading, setApiImportLoading] = useState(false); const [apiImportFixtures, setApiImportFixtures] = useState<ApiFixture[]>([]); const [apiImportPool, setApiImportPool] = useState<Record<number, ApiFixture>>({}); const [apiImportSearch, setApiImportSearch] = useState(''); const [apiImportLeague, setApiImportLeague] = useState('ALL'); const [apiImportRangeMode, setApiImportRangeMode] = useState<'night_window' | 'active_day' | 'tomorrow' | 'custom'>('night_window'); const [apiImportCustomDate, setApiImportCustomDate] = useState(''); const [apiImportUpcomingOnly, setApiImportUpcomingOnly] = useState(false); const [apiImportSelectedIds, setApiImportSelectedIds] = useState<number[]>([]); const [apiImportSwappedIds, setApiImportSwappedIds] = useState<Record<number, boolean>>({}); const [apiImportDrafts, setApiImportDrafts] = useState<Record<number, { bdCode: string; ouCode: string; bodyBaseSide: BodyBaseSide; provisional: boolean }>>({}); const [apiImportTargets, setApiImportTargets] = useState<string[] | null>(null); const [apiImportBdCode, setApiImportBdCode] = useState('1+80'); const [apiImportOuCode, setApiImportOuCode] = useState('2-60'); const [apiImportProvisional, setApiImportProvisional] = useState(true); const [apiImportError, setApiImportError] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false); const [bulkModalOpen, setBulkModalOpen] = useState(false); const [bulkJson, setBulkJson] = useState(''); const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null); const [bulkError, setBulkError] = useState(''); const [bulkTargetChannels, setBulkTargetChannels] = useState<string[] | null>(null); const [bulkApiQueue, setBulkApiQueue] = useState<string[]>([]); const [bulkApiBusy, setBulkApiBusy] = useState(false);
@@ -593,13 +593,6 @@ export function App() {
     activeVoiceAudioFinishRef.current?.();
     void voiceAudioContextRef.current?.close();
   }, []);
-  useEffect(() => {
-    const rules = (store?.matches ?? []).flatMap(match => match.rules);
-    document.querySelectorAll('option').forEach(option => {
-      const rule = rules.find(item => item.id === (option as HTMLOptionElement).value);
-      if (rule) option.textContent = `${rule.market === 'body' ? 'BD' : 'O/U'} — ${rule.code} [${rule.status === 'closed' ? 'ပိတ် · Late entry only' : rule.provisional ? 'ယာယီ · အကြေးမထွက်သေး' : 'ဖွင့်'}]`;
-    });
-  }, [store, betForm.matchId]);
   const save = async (next: Store) => {
     setStore(next);
     try {
@@ -665,7 +658,16 @@ export function App() {
       setLicenseBusy(false);
     }
   };
-  const allTeams = store?.teams ?? []; const teams = allTeams.filter(team => team.bookmaker === activeBookmaker); const matches = store?.matches ?? []; const bets = store?.bets ?? []; const channels = store?.settings.channels ?? []; const enabledChannels = channels.filter(channel => channel.enabled); const activeChannel = channels.find(channel => channel.id === activeBookmaker); const otherChannels = enabledChannels.filter(channel => channel.id !== activeBookmaker); const dayMatches = matches.filter(x => x.date === activeDate && x.bookmaker === activeBookmaker); const dayBets = bets.filter(x => x.date === activeDate && x.bookmaker === activeBookmaker);
+  const allTeams = store?.teams ?? [];
+  const matches = store?.matches ?? [];
+  const bets = store?.bets ?? [];
+  const channels = store?.settings.channels ?? [];
+  const teams = useMemo(() => allTeams.filter(team => team.bookmaker === activeBookmaker), [allTeams, activeBookmaker]);
+  const enabledChannels = useMemo(() => channels.filter(channel => channel.enabled), [channels]);
+  const activeChannel = useMemo(() => channels.find(channel => channel.id === activeBookmaker), [channels, activeBookmaker]);
+  const otherChannels = useMemo(() => enabledChannels.filter(channel => channel.id !== activeBookmaker), [enabledChannels, activeBookmaker]);
+  const dayMatches = useMemo(() => matches.filter(x => x.date === activeDate && x.bookmaker === activeBookmaker), [matches, activeDate, activeBookmaker]);
+  const dayBets = useMemo(() => bets.filter(x => x.date === activeDate && x.bookmaker === activeBookmaker), [bets, activeDate, activeBookmaker]);
   const withActiveTeams = (nextTeams: Team[]) => [...allTeams.filter(team => team.bookmaker !== activeBookmaker), ...nextTeams];
   const bulkDuplicateCodes = useMemo(() => {
     if (!bulkPreview) return new Set<string>();
@@ -911,16 +913,33 @@ export function App() {
       </>
     );
   };
-  const settlements = useMemo(() => store ? sortBets(bets).map(b => { const m = matches.find(x => x.id === b.matchId); const r = b.ruleSnapshot ?? m?.rules.find(x => x.id === b.ruleId); return m && r ? settle(b, m, r) : null; }).filter(Boolean) as Settlement[] : [], [store, bets, matches]);
+  const settlements = useMemo(() => {
+    if (!store) return [] as Settlement[];
+    const matchById = new Map(matches.map(m => [m.id, m]));
+    return sortBets(bets).map(b => {
+      const m = matchById.get(b.matchId);
+      const r = b.ruleSnapshot ?? m?.rules.find(x => x.id === b.ruleId);
+      return m && r ? settle(b, m, r) : null;
+    }).filter(Boolean) as Settlement[];
+  }, [store, bets, matches]);
   const activeCommission = store ? getChannelSettings(store, activeBookmaker) : fallbackSummarySettings();
   const currentView = store?.settings.view ?? 'dai';
-  const daySettlements = settlements.filter(x => x.bet.date === activeDate && x.bet.bookmaker === activeBookmaker);
-  const reportSettlements = sortSettlements(daySettlements, reportSortMode);
-  const reportTotals = computeReportTotals(daySettlements, activeCommission, currentView);
+  const daySettlements = useMemo(
+    () => settlements.filter(x => x.bet.date === activeDate && x.bet.bookmaker === activeBookmaker),
+    [settlements, activeDate, activeBookmaker],
+  );
+  const reportSettlements = useMemo(
+    () => sortSettlements(daySettlements, reportSortMode),
+    [daySettlements, reportSortMode],
+  );
+  const reportTotals = useMemo(
+    () => computeReportTotals(daySettlements, activeCommission, currentView),
+    [daySettlements, activeCommission, currentView],
+  );
   const { betAmount: totalBetAmount, grossWin, grossLoss, winCom, loseCom, netWin, netLoss, columnTotal, commissionEffect, total, commissionRate } = reportTotals;
   const effectiveAnalyticsView = analyticsView ?? currentView;
   const analyticsData = useMemo(() => {
-    if (!store) return null;
+    if (!store || page !== 'analytics') return null;
     const resolveMatchKey = buildMatchKeyResolver(matches);
     const activeChannelIds = new Set(analyticsChannelFilter ?? enabledChannels.map(c => c.id));
 
@@ -1022,7 +1041,7 @@ export function App() {
     }).sort((a, b) => b.totals.betAmount - a.totals.betAmount || a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 
     return { activeChannelIds, matchOptions, effectiveMatchKey, filteredSettlements, channelRows, overallTotals, settledCount, pendingCount, matchRows };
-  }, [store, matches, settlements, channels, enabledChannels, analyticsChannelFilter, analyticsDateMode, analyticsFrom, analyticsTo, activeDate, analyticsMatchKey, effectiveAnalyticsView]);
+  }, [page, store, matches, settlements, channels, enabledChannels, analyticsChannelFilter, analyticsDateMode, analyticsFrom, analyticsTo, activeDate, analyticsMatchKey, effectiveAnalyticsView]);
   const flash = (message: string) => { setNotice(message); setTimeout(() => setNotice(''), 3500); };
   const stopVoiceOutput = () => {
     voiceRunRef.current += 1;
@@ -1826,20 +1845,25 @@ export function App() {
     const insertAt = requestedIndex > 0 ? requestedIndex : prior.length;
     const shifted = prior.map((item, index) => ({ ...item, sortOrder: index >= insertAt ? index + 1 : index }));
     const bet: Bet = { id: uid(), date: activeDate, bookmaker: activeBookmaker, matchId: match.id, ruleId: rule.id, selection, note: '', amount: request.amount, sortOrder: insertAt, ruleSnapshot: structuredClone(rule), placedAt: new Date().toISOString(), lateEntry: false, lateReason: '' };
-    await save({ ...store, bets: [...bets.filter(item => item.date !== activeDate || item.bookmaker !== activeBookmaker), ...shifted, bet] });
+    const saving = save({ ...store, bets: [...bets.filter(item => item.date !== activeDate || item.bookmaker !== activeBookmaker), ...shifted, bet] });
     void speakBetConfirmation(match, rule, selection, request.amount, request.team.name);
-    setQuickEntry(''); setQuickCandidates(null); setInsertAfterBetId(null);
+    setQuickCandidates(null); setInsertAfterBetId(null);
     const choice = market === 'body' ? (selection === 'home' ? match.home : match.away) : selection === 'up' ? 'Up' : 'Down';
     flash(`✓ ${match.home} vs ${match.away} · ${choice} · ${money(request.amount)} Ks သိမ်းပြီးပါပြီ။`);
+    await saving;
   };
-  const submitQuickEntry = async () => {
-    const parsed = parseQuickEntry(quickEntry, teams);
-    if (typeof parsed === 'string') return flash(parsed);
+  const submitQuickEntry = (rawInput: string): boolean => {
+    const parsed = parseQuickEntry(rawInput, teams);
+    if (typeof parsed === 'string') { flash(parsed); return false; }
     const candidates = dayMatches.filter(match => match.home === parsed.team.name || match.away === parsed.team.name);
-    if (candidates.length === 0) return flash(`${parsed.team.name} ပါသော ${activeDate} match မတွေ့ပါ။`);
-    if (candidates.length > 1) { setQuickCandidates({ request: parsed, matches: candidates }); return; }
-    await saveQuickBet(parsed, candidates[0]);
+    if (candidates.length === 0) { flash(`${parsed.team.name} ပါသော ${activeDate} match မတွေ့ပါ။`); return false; }
+    if (candidates.length > 1) { setQuickCandidates({ request: parsed, matches: candidates }); return false; }
+    void saveQuickBet(parsed, candidates[0]);
+    return true;
   };
+  const clearQuickCandidates = useCallback(() => setQuickCandidates(null), []);
+  const clearInsertAfterBetId = useCallback(() => setInsertAfterBetId(null), []);
+  const handleLedgerInsertAfter = useCallback((s: Settlement) => insertBetAfter(s), [bets, activeDate, activeBookmaker]);
   const saveCustomRuleAlias = async (code: string, alias: CustomRuleAlias) => {
     if (!store) return;
     const key = code.trim().toUpperCase();
@@ -3130,8 +3154,7 @@ export function App() {
       setNextAutomationCheckAt(Date.now() + pollMs);
       if (inWindow()) void checkApiResultsRef.current();
     }, pollMs);
-    const clock = window.setInterval(() => setAutomationClock(Date.now()), 1_000);
-    return () => { window.clearInterval(scheduler); window.clearInterval(clock); };
+    return () => { window.clearInterval(scheduler); };
   }, [store?.settings.automation.enabled, store?.settings.automation.pollMinutes, store?.settings.automation.windowStart, store?.settings.automation.windowEnd, apiKeyConfigured]);
   const exportTransferFile = async () => {
     if (!store || transferBusy) return;
@@ -3388,17 +3411,6 @@ export function App() {
     } finally { setViberSendBusy(false); }
   };
   const automationSettings = store?.settings.automation;
-  const automationWindowActive = automationSettings ? inTimeWindow(myanmarClock(new Date(automationClock)), automationSettings.windowStart, automationSettings.windowEnd) : false;
-  const automationSecondsLeft = nextAutomationCheckAt ? Math.max(0, Math.ceil((nextAutomationCheckAt - automationClock) / 1_000)) : 0;
-  const automationStatus = automationBusy
-    ? 'Result စစ်ဆေးနေသည်…'
-    : !automationSettings?.enabled
-      ? 'Automation ပိတ်ထားသည်။'
-      : !apiKeyConfigured
-        ? 'Shared Server URL သို့မဟုတ် API key မချိတ်ရသေးသောကြောင့် automation မစနိုင်ပါ။'
-        : automationWindowActive
-          ? `နောက်တစ်ကြိမ် အလိုအလျောက်စစ်ရန် ${countdownLabel(automationSecondsLeft)}`
-          : `စစ်ဆေးချိန်ပြင်ပ · Scheduler နိုးရန် ${countdownLabel(automationSecondsLeft)} · API request မသုံးပါ`;
   (window as Window & { footballPosReportMode?: boolean }).footballPosReportMode = page === 'report';
   const renderBulkImportBox = () => (
     <div className="bulk-import-box">
@@ -3633,22 +3645,16 @@ export function App() {
         </div>
 
         {quickEntryMode === 'bet' ? (
-          <div className="quick-entry-box">
-            <div className="quick-entry-mode-header">
-              <b>⚡ Code ဖြင့် အမြန်ထည့်ရန်</b>
-              <small>ဥပမာ <code>chb50000</code> (BD) · <code>chu50k</code> (Up) · <code>mud5w</code> (Down)</small>
-            </div>
-            <div className="quick-entry-controls"><input autoFocus value={quickEntry} onChange={e => { setQuickEntry(e.target.value); setQuickCandidates(null); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void submitQuickEntry(); } }} placeholder="team code + b/u/d + amount"/><button type="button" onClick={() => void submitQuickEntry()}>Enter ↵</button></div>
-            <small><b>b</b> = Body · <b>u</b> = Up · <b>d</b> = Down · <b>k</b> = 1,000 · <b>w</b> = 10,000 · <b>l</b> = 100,000 · <b>m</b> = 1,000,000</small>
-            {insertAfterBetId && (
-              <small className="quick-insert-note">
-                ↳ Quick Entry record ကို ရွေးထားသော No. ၏နောက်သို့ ထည့်မည်
-                <button type="button" className="link" style={{ marginLeft: '8px', fontSize: '11px' }} onClick={() => setInsertAfterBetId(null)}>မထည့်တော့ပါ</button>
-              </small>
-            )}
-            {quickCandidates && <div className="quick-candidates"><b>{quickCandidates.request.team.name} ပါသော match {quickCandidates.matches.length} ပွဲတွေ့သည် — တစ်ပွဲရွေးပါ</b><div>{quickCandidates.matches.map(match => <button type="button" className="secondary" key={match.id} onClick={() => void saveQuickBet(quickCandidates.request, match)}>{match.time} · {match.home} vs {match.away}</button>)}</div></div>}
-            <div className="quick-match-reference"><b>ဒီနေ့ Match code များ</b><div>{dayMatches.length === 0 ? <small>Match မရှိသေးပါ။</small> : dayMatches.map(match => { const homeCode = teams.find(team => team.name === match.home)?.code ?? '—'; const awayCode = teams.find(team => team.name === match.away)?.code ?? '—'; return <div className="quick-match-card" key={match.id}><span>{match.time}</span><b>{match.home} <code>{homeCode}</code></b><em>vs</em><b>{match.away} <code>{awayCode}</code></b></div>; })}</div></div>
-          </div>
+          <QuickBetBox
+            dayMatches={dayMatches}
+            teams={teams}
+            insertAfterBetId={insertAfterBetId}
+            quickCandidates={quickCandidates}
+            onClearInsertAfter={clearInsertAfterBetId}
+            onClearCandidates={clearQuickCandidates}
+            onSubmitQuickEntry={submitQuickEntry}
+            onPickCandidate={(req, match) => void saveQuickBet(req, match)}
+          />
         ) : (
           <form onSubmit={addBet}>
             {insertAfterBetId && <div className="late-entry-box"><b>↳ ရွေးထားသော record ၏နောက်တွင် ထည့်မည်</b><button type="button" className="link" style={{ float: 'right' }} onClick={() => setInsertAfterBetId(null)}>မထည့်တော့ပါ</button><small style={{ display: 'block', marginTop: '3px' }}>သိမ်းပြီးလျှင် နောက်က No. များ အလိုအလျောက်ရွှေ့မည်။</small></div>}
@@ -3670,7 +3676,7 @@ export function App() {
 
       <article className="card scroll-list-card">
         <h2>{activeDate} မှတ်တမ်းများ ({dayBets.length})</h2>
-        <LedgerTable rows={daySettlements} settings={activeCommission} view={store.settings.view} onInsertAfter={insertBetAfter} sortable />
+        <LedgerTable rows={daySettlements} settings={activeCommission} view={store.settings.view} onInsertAfter={handleLedgerInsertAfter} sortable />
       </article>
     </section>
   )}
@@ -3708,7 +3714,7 @@ export function App() {
     <label>API Key (Own Key)<input type="password" autoComplete="off" value={apiKeyInput} onChange={e => setApiKeyInput(e.target.value)} placeholder={fixtureConfig?.hasCustomKey ? 'Key သိမ်းပြီးသား — အသစ်ပြောင်းရန်သာ ထည့်ပါ' : 'API-Football key ထည့်ပါ'}/></label>
     <button type="button" onClick={() => void saveApiKey()}>Key လုံခြုံစွာသိမ်းမည်</button>
     <button type="button" className="secondary" onClick={() => void testApi()}>Connection စမ်းမည်</button>
-  </>}{!apiMessage && (fixtureConfig?.source ?? 'server') === 'server' && fixtureConfig?.effectiveServerUrl && <p className="muted" style={{ color: '#1b5e36' }}>✓ Built-in Shared Server ချိတ်ဆက်ပြီးသားဖြစ်သည် ({fixtureConfig.effectiveServerUrl}) — User မှ ထပ်ထည့်စရာမလိုပါ။</p>}{apiMessage && <p className="muted">{apiMessage}</p>}<label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.automation.enabled} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, enabled: e.target.checked } } })}/> ညပိုင်း result အလိုအလျောက်စစ်မည် · Computer/display awake ထားမည်</label><div className="form-grid"><label>စစ်ဆေးချိန်မှ<input type="time" value={store.settings.automation.windowStart} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowStart: e.target.value } } })}/></label><label>စစ်ဆေးချိန်အထိ<input type="time" value={store.settings.automation.windowEnd} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowEnd: e.target.value } } })}/></label><label>မိနစ်ခြား<input type="number" min="5" max="60" value={store.settings.automation.pollMinutes} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, pollMinutes: Math.max(5, Number(e.target.value) || 10) } } })}/></label></div><button type="button" disabled={automationBusy} onClick={() => void checkApiResults(true)}>{automationBusy ? 'စစ်ဆေးနေသည်…' : 'Result ယခုစစ်မည်'}</button><div className={`automation-status ${automationWindowActive ? 'active' : ''}`}><span className="automation-dot"/><div><b>{automationStatus}</b>{automationSettings?.enabled && <small>Computer/display awake · Myanmar time window {automationSettings.windowStart}–{automationSettings.windowEnd} · {automationSettings.pollMinutes} မိနစ်ခြား</small>}</div></div></section>
+  </>}{!apiMessage && (fixtureConfig?.source ?? 'server') === 'server' && fixtureConfig?.effectiveServerUrl && <p className="muted" style={{ color: '#1b5e36' }}>✓ Built-in Shared Server ချိတ်ဆက်ပြီးသားဖြစ်သည် ({fixtureConfig.effectiveServerUrl}) — User မှ ထပ်ထည့်စရာမလိုပါ။</p>}{apiMessage && <p className="muted">{apiMessage}</p>}<label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.automation.enabled} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, enabled: e.target.checked } } })}/> ညပိုင်း result အလိုအလျောက်စစ်မည် · Computer/display awake ထားမည်</label><div className="form-grid"><label>စစ်ဆေးချိန်မှ<input type="time" value={store.settings.automation.windowStart} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowStart: e.target.value } } })}/></label><label>စစ်ဆေးချိန်အထိ<input type="time" value={store.settings.automation.windowEnd} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, windowEnd: e.target.value } } })}/></label><label>မိနစ်ခြား<input type="number" min="5" max="60" value={store.settings.automation.pollMinutes} onChange={e => void save({ ...store, settings: { ...store.settings, automation: { ...store.settings.automation, pollMinutes: Math.max(5, Number(e.target.value) || 10) } } })}/></label></div><button type="button" disabled={automationBusy} onClick={() => void checkApiResults(true)}>{automationBusy ? 'စစ်ဆေးနေသည်…' : 'Result ယခုစစ်မည်'}</button><AutomationStatusBanner automationSettings={automationSettings} automationBusy={automationBusy} apiKeyConfigured={apiKeyConfigured} nextAutomationCheckAt={nextAutomationCheckAt}/></section>
   <section className="card viber-delivery-card"><p className="eyebrow">VIBER AUTO DELIVERY</p><h2>PDF ကို Viber Group သို့ပို့ရန်</h2><p className="muted">ပို့မည့်အချိန်တွင် configured group name ကို Viber conversation search ဖြင့်ရှာပြီး ရွေးပါမည်။ Accounting date တစ်ရက်တွင် ရွေးထားသော channel များ၌ data ရှိပါက အဆိုပါ report အားလုံး ready ဖြစ်သည်အထိစောင့်ပြီး PDF များကို တစ်ဆက်တည်းပို့မည်။</p><label>Viber Group Name<input value={store.settings.viberDelivery.groupName} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, groupName: e.target.value } } })} placeholder="ဥပမာ ဒိုင် gp စစ် test"/></label><button type="button" className="secondary" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void testViberGroupSelection()}>{viberSendBusy ? 'Viber ကိုစစ်နေသည်…' : 'Configured Group ကို ရှာဖွင့် စမ်းမည်'}</button><label className="check" style={{ margin: '14px 0 8px' }}><input type="checkbox" checked={store.settings.viberDelivery.autoSend} disabled={!store.settings.viberDelivery.groupName.trim()} onChange={e => void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, autoSend: e.target.checked } } })}/> PDF ထွက်ပြီးလျှင် ဤ Viber group သို့ အလိုအလျောက်ပို့မည်</label><div className="viber-channel-selector"><div className="viber-channel-selector-title">Viber သို့ အလိုအလျောက် ပို့မည့် ဒိုင် / Channel များ:</div><div className="viber-channel-chips">{enabledChannels.map(channel => { const currentTargets = store.settings.viberDelivery.targetChannels ?? enabledChannels.map(c => c.id); const isChecked = currentTargets.includes(channel.id); return <label key={channel.id} className={`viber-channel-chip ${isChecked ? 'active' : ''}`}><input type="checkbox" checked={isChecked} onChange={e => { const next = e.target.checked ? [...new Set([...currentTargets, channel.id])] : currentTargets.filter(id => id !== channel.id); void save({ ...store, settings: { ...store.settings, viberDelivery: { ...store.settings.viberDelivery, targetChannels: next } } }); }}/><span>{channel.name}</span></label>; })}</div><small className="viber-channel-hint">အမှန်ခြစ်ထားသော Channel များ၏ ပွဲများပြီးပါက Viber group သို့ အလိုအလျောက် ပို့မည်။ (အခြား Channel များကို စောင့်ဆိုင်းမည်မဟုတ်ပါ)</small></div><button type="button" disabled={viberSendBusy || !store.settings.viberDelivery.groupName.trim()} onClick={() => void sendCurrentReportToViber()}>{viberSendBusy ? 'Viber သို့ပို့နေသည်…' : `လက်ရှိ ${activeChannel?.name ?? activeBookmaker} Report PDF ကို Test ပို့မည်`}</button>{store.settings.viberDelivery.lastMessage && <div className={`automation-status ${store.settings.viberDelivery.lastStatus === 'sent' ? 'active' : ''}`}><span className="automation-dot"/><div><b>{store.settings.viberDelivery.lastMessage}</b>{store.settings.viberDelivery.lastSentAt && <small>{new Date(store.settings.viberDelivery.lastSentAt).toLocaleString('en-GB', { timeZone: 'Asia/Yangon' })}</small>}</div></div>}<p className="muted">App နှင့် Viber ကိုဖွင့်ထားရမည်။ Group name ကို အခြား chat နှင့် မတူအောင် unique ဖြစ်စေပါ။ ရှာဖွေရွေးချယ်မှု မအောင်မြင်လျှင် PDF မပို့ဘဲ နောက် interval တွင် retry လုပ်သည်။ ပို့ပြီးသော date/channel ကို ထပ်မပို့ပါ။</p></section><AiSettingsCard config={aiConfig} hasServerUrl={Boolean(fixtureConfig?.effectiveServerUrl)} onSyncServer={async () => { const next = await window.footballPos.ai.syncServerConfig(); setAiConfig(next); }} onSaveConfig={async input => { const next = await window.footballPos.ai.saveConfig(input); setAiConfig(next); }} onTest={() => window.footballPos.ai.test()}/></div>}
   {page === 'settings' && settingsTab === 'report' && <section className="card settings-tab-card"><p className="eyebrow">CURRENT DATE DATA</p><h2>{activeDate} · {activeChannel?.name ?? activeBookmaker}</h2><p className="muted">Match {dayMatches.length} ပွဲနှင့် လောင်းမှတ်တမ်း {dayBets.length} ခုကို ရွေးထားသော channel သို့ ရွှေ့နိုင်သည်၊ သို့မဟုတ် မူရင်းကိုထားပြီး copy ကူးနိုင်သည်။</p><label className="transfer-destination">ပို့မည့် Channel<select value={transferDestination} onChange={e => setTransferDestination(e.target.value)}>{otherChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</select></label><button type="button" disabled={!transferDestination} onClick={() => void transferDayData('move')}>ရွေးထားသော Channel သို့ ရွှေ့မည်</button><button type="button" className="secondary" disabled={!transferDestination} onClick={() => void transferDayData('copy')}>မူရင်းထားပြီး Copy ကူးမည်</button></section>}
   {page === 'settings' && settingsTab === 'report' && <section className="card settings-tab-card transfer-file-card"><p className="eyebrow">DEVICE TRANSFER</p><h2>.fbpos Import / Export</h2><p className="muted">လက်ရှိရွေးထားသော <b>{activeChannel?.name ?? activeBookmaker}</b> · <b>{activeDate}</b> data ကို transfer လုပ်သည်။ Commission၊ voice files၊ API key၊ automation နှင့် Viber setting မပါပါ။</p><button type="button" disabled={transferBusy || (!dayMatches.length && !dayBets.length)} onClick={() => void exportTransferFile()}>{transferBusy ? 'လုပ်ဆောင်နေသည်…' : '⬆ .fbpos Export'}</button><button type="button" className="secondary" disabled={transferBusy} onClick={() => void chooseTransferFile()}>{transferBusy ? 'ဖတ်နေသည်…' : '⬇ .fbpos Import ရွေးမည်'}</button>{transferPreview && <div className="transfer-preview"><div className="transfer-preview-head"><b>Import Preview</b><span>Target: {activeChannel?.name ?? activeBookmaker} · {activeDate}</span></div>{transferPreview.packageData.sourceDate !== activeDate && <div className="transfer-date-warning">မူရင်းရက် {transferPreview.packageData.sourceDate} ကို ရွေးထားသော {activeDate} သို့ ပြောင်းထည့်မည်။</div>}<div className="transfer-counts"><span>Teams <b>{transferPreview.teamPlans.filter(plan => !plan.existing).length} new</b> / {transferPreview.teamPlans.filter(plan => plan.existing).length} existing</span><span>Matches <b>{transferPreview.newMatches} new</b> / {transferPreview.duplicateMatches} duplicate</span><span>Records <b>{transferPreview.newBets} new</b> / {transferPreview.duplicateBets} duplicate</span></div>{transferPreview.teamPlans.some(plan => !plan.existing) && <div className="transfer-team-codes"><b>အသစ်ထည့်မည့် Team short codes</b>{transferPreview.teamPlans.filter(plan => !plan.existing).map(plan => <label key={plan.source.id}><span>{plan.source.name}</span><input value={plan.code} maxLength={12} onChange={e => updateImportTeamCode(plan.source.id, e.target.value)}/></label>)}</div>}<div className="transfer-preview-actions"><button type="button" className="secondary" onClick={() => setTransferPreview(null)}>မလုပ်တော့ပါ</button><button type="button" disabled={transferBusy} onClick={() => void confirmTransferImport()}>Backup ယူပြီး Import မည်</button></div></div>}</section>}
@@ -5079,13 +5085,151 @@ function MatchCard({ match, onSave }: { match: Match; onSave: (m: Match, h: stri
     )}
   </div>;
 }
-function LedgerTable({ rows, settings, view, totals, onInsertAfter, sortable = false, sortMode: controlledSortMode, onSortModeChange }: { rows: Settlement[]; settings: BookmakerSettings; view: ViewMode; totals?: ReportTotals; onInsertAfter?: (settlement: Settlement) => void; sortable?: boolean; sortMode?: 'latest' | 'ledger'; onSortModeChange?: (mode: 'latest' | 'ledger') => void }) {
+const QuickBetBox = memo(function QuickBetBox({
+  dayMatches,
+  teams,
+  insertAfterBetId,
+  quickCandidates,
+  onClearInsertAfter,
+  onClearCandidates,
+  onSubmitQuickEntry,
+  onPickCandidate,
+}: {
+  dayMatches: Match[];
+  teams: Team[];
+  insertAfterBetId: string | null;
+  quickCandidates: { request: QuickRequest; matches: Match[] } | null;
+  onClearInsertAfter: () => void;
+  onClearCandidates: () => void;
+  onSubmitQuickEntry: (input: string) => boolean;
+  onPickCandidate: (request: QuickRequest, match: Match) => void;
+}) {
+  const [text, setText] = useState('');
+  const teamCodeMap = useMemo(() => new Map(teams.map(t => [t.name, t.code])), [teams]);
+  const triggerSubmit = () => {
+    if (onSubmitQuickEntry(text)) setText('');
+  };
+  return (
+    <div className="quick-entry-box">
+      <div className="quick-entry-mode-header">
+        <b>⚡ Code ဖြင့် အမြန်ထည့်ရန်</b>
+        <small>ဥပမာ <code>chb50000</code> (BD) · <code>chu50k</code> (Up) · <code>mud5w</code> (Down)</small>
+      </div>
+      <div className="quick-entry-controls">
+        <input
+          autoFocus
+          value={text}
+          onChange={e => {
+            setText(e.target.value);
+            if (quickCandidates) onClearCandidates();
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              triggerSubmit();
+            }
+          }}
+          placeholder="team code + b/u/d + amount"
+        />
+        <button type="button" onClick={triggerSubmit}>Enter ↵</button>
+      </div>
+      <small><b>b</b> = Body · <b>u</b> = Up · <b>d</b> = Down · <b>k</b> = 1,000 · <b>w</b> = 10,000 · <b>l</b> = 100,000 · <b>m</b> = 1,000,000</small>
+      {insertAfterBetId && (
+        <small className="quick-insert-note">
+          ↳ Quick Entry record ကို ရွေးထားသော No. ၏နောက်သို့ ထည့်မည်
+          <button type="button" className="link" style={{ marginLeft: '8px', fontSize: '11px' }} onClick={onClearInsertAfter}>မထည့်တော့ပါ</button>
+        </small>
+      )}
+      {quickCandidates && (
+        <div className="quick-candidates">
+          <b>{quickCandidates.request.team.name} ပါသော match {quickCandidates.matches.length} ပွဲတွေ့သည် — တစ်ပွဲရွေးပါ</b>
+          <div>
+            {quickCandidates.matches.map(match => (
+              <button
+                type="button"
+                className="secondary"
+                key={match.id}
+                onClick={() => {
+                  setText('');
+                  onPickCandidate(quickCandidates.request, match);
+                }}
+              >
+                {match.time} · {match.home} vs {match.away}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="quick-match-reference">
+        <b>ဒီနေ့ Match code များ</b>
+        <div>
+          {dayMatches.length === 0 ? (
+            <small>Match မရှိသေးပါ။</small>
+          ) : (
+            dayMatches.map(match => (
+              <div className="quick-match-card" key={match.id}>
+                <span>{match.time}</span>
+                <b>{match.home} <code>{teamCodeMap.get(match.home) ?? '—'}</code></b>
+                <em>vs</em>
+                <b>{match.away} <code>{teamCodeMap.get(match.away) ?? '—'}</code></b>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+function AutomationStatusBanner({
+  automationSettings,
+  automationBusy,
+  apiKeyConfigured,
+  nextAutomationCheckAt,
+}: {
+  automationSettings?: Store['settings']['automation'];
+  automationBusy: boolean;
+  apiKeyConfigured: boolean;
+  nextAutomationCheckAt: number | null;
+}) {
+  const [clock, setClock] = useState(Date.now());
+  useEffect(() => {
+    if (!automationSettings?.enabled || !apiKeyConfigured) return;
+    const id = window.setInterval(() => setClock(Date.now()), 1_000);
+    return () => window.clearInterval(id);
+  }, [automationSettings?.enabled, apiKeyConfigured]);
+  const windowActive = automationSettings ? inTimeWindow(myanmarClock(new Date(clock)), automationSettings.windowStart, automationSettings.windowEnd) : false;
+  const secondsLeft = nextAutomationCheckAt ? Math.max(0, Math.ceil((nextAutomationCheckAt - clock) / 1_000)) : 0;
+  const status = automationBusy
+    ? 'Result စစ်ဆေးနေသည်…'
+    : !automationSettings?.enabled
+      ? 'Automation ပိတ်ထားသည်။'
+      : !apiKeyConfigured
+        ? 'Shared Server URL သို့မဟုတ် API key မချိတ်ရသေးသောကြောင့် automation မစနိုင်ပါ။'
+        : windowActive
+          ? `နောက်တစ်ကြိမ် အလိုအလျောက်စစ်ရန် ${countdownLabel(secondsLeft)}`
+          : `စစ်ဆေးချိန်ပြင်ပ · Scheduler နိုးရန် ${countdownLabel(secondsLeft)} · API request မသုံးပါ`;
+  return (
+    <div className={`automation-status ${windowActive ? 'active' : ''}`}>
+      <span className="automation-dot"/>
+      <div>
+        <b>{status}</b>
+        {automationSettings?.enabled && (
+          <small>Computer/display awake · Myanmar time window {automationSettings.windowStart}–{automationSettings.windowEnd} · {automationSettings.pollMinutes} မိနစ်ခြား</small>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const LedgerTable = memo(function LedgerTable({ rows, settings, view, totals, onInsertAfter, sortable = false, sortMode: controlledSortMode, onSortModeChange }: { rows: Settlement[]; settings: BookmakerSettings; view: ViewMode; totals?: ReportTotals; onInsertAfter?: (settlement: Settlement) => void; sortable?: boolean; sortMode?: 'latest' | 'ledger'; onSortModeChange?: (mode: 'latest' | 'ledger') => void }) {
   const [filterText, setFilterText] = useState('');
   const [localSortMode, setLocalSortMode] = useState<'latest' | 'ledger'>('latest');
   const [expandedBaseBetIds, setExpandedBaseBetIds] = useState<Set<string>>(() => new Set());
   const sortMode = controlledSortMode ?? localSortMode;
   const editable = !(window as Window & { footballPosReportMode?: boolean }).footballPosReportMode;
   const actions = (window as any).footballPosActions;
+  const rowNumberByBetId = useMemo(() => new Map(rows.map((r, i) => [r.bet.id, i + 1])), [rows]);
 
   const filtered = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -5145,7 +5289,7 @@ function LedgerTable({ rows, settings, view, totals, onInsertAfter, sortable = f
             </tr>
           ) : (
             displayRows.map(s => { const result = viewResult(s, settings, view); const comRate = adjustmentRate(result); const hasBaseReference = isOppositeSelection(s.bet, s.rule); const baseExpanded = expandedBaseBetIds.has(s.bet.id); return <tr key={s.bet.id}>
-                <td>{rows.findIndex(row => row.bet.id === s.bet.id) + 1}</td>
+                <td>{rowNumberByBetId.get(s.bet.id) ?? 0}</td>
                 <td>{s.bet.note || '—'}</td>
                 <td>
                   <b>{s.match.home}</b> vs <b>{s.match.away}</b>
@@ -5179,4 +5323,4 @@ function LedgerTable({ rows, settings, view, totals, onInsertAfter, sortable = f
       </table>
     </div>
   );
-}
+});
