@@ -156,6 +156,7 @@ export interface Store {
     view: ViewMode;
     theme: AppearanceTheme;
     customRuleAliases?: Record<string, CustomRuleAlias>;
+    analyticsMultiplier?: string;
     aiBetHints?: AiBetHint[];
     aiReportPresets?: SavedAiReportPreset[];
     voiceConfirmation: {

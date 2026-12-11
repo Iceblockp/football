@@ -295,6 +295,7 @@ async function loadStore(): Promise<Store> {
           }))
         : [],
       settings: {
+        ...legacySettings,
         view: legacySettings?.view ?? "dai",
         theme: legacySettings?.theme === "dark" ? "dark" : "light",
         voiceConfirmation: {

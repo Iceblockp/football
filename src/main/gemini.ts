@@ -26,13 +26,13 @@ interface DiscoveredModel {
 }
 
 const FALLBACK_MODELS = [
-  'gemini-3.5-flash',
+  'gemini-2.5-flash',
   'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.8-flash',
   'gemini-3-flash-preview',
   'gemini-flash-lite-latest',
-  'gemini-3.8-flash',
   'gemini-flash-latest',
-  'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
   'gemini-2.0-flash',
   'gemini-1.5-flash',
@@ -42,6 +42,7 @@ const FALLBACK_MODELS = [
 
 const GEMINI_DEFAULT_URL = 'https://generativelanguage.googleapis.com';
 const REQUEST_TIMEOUT_MS = 60_000;
+const PING_TIMEOUT_MS = 10_000;
 
 let cachedDiscovery: { cacheKey: string; model: DiscoveredModel } | null = null;
 
@@ -259,9 +260,13 @@ function mapGeminiError(status: number, detail: string): Error {
   return new Error(detail || `Gemini HTTP ${status}`);
 }
 
-async function fetchGeminiWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchGeminiWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
@@ -282,9 +287,11 @@ async function discoverModels(apiKey: string, proxyUrl: string): Promise<Discove
   const found: DiscoveredModel[] = [];
   for (const version of ['v1beta', 'v1'] as const) {
     try {
-      const res = await fetchGeminiWithTimeout(`${baseUrl}/${version}/models?key=${encodeURIComponent(apiKey)}`, {
-        method: 'GET',
-      });
+      const res = await fetchGeminiWithTimeout(
+        `${baseUrl}/${version}/models?key=${encodeURIComponent(apiKey)}`,
+        { method: 'GET' },
+        PING_TIMEOUT_MS,
+      );
       if (!res.ok) {
         const errJson = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
         const msg = errJson?.error?.message || `HTTP ${res.status}`;
@@ -311,6 +318,7 @@ async function discoverModels(apiKey: string, proxyUrl: string): Promise<Discove
           found.push({ id, version });
         }
       }
+      if (found.length > 0) break;
     } catch (err) {
       if (err instanceof Error && (err.message.includes('မြန်မာ IP') || err.message.includes('မမှန်ကန်'))) {
         throw err;
@@ -357,17 +365,26 @@ export async function testGeminiConnection(
 
     let firstFailure = '';
     for (const trial of trials) {
-      const res = await fetchGeminiWithTimeout(
-        `${baseUrl}/${trial.version}/models/${encodeURIComponent(trial.id)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
-            generationConfig: { maxOutputTokens: 16 },
-          }),
-        },
-      );
+      let res: Response;
+      try {
+        res = await fetchGeminiWithTimeout(
+          `${baseUrl}/${trial.version}/models/${encodeURIComponent(trial.id)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
+              generationConfig: { maxOutputTokens: 16 },
+            }),
+          },
+          PING_TIMEOUT_MS,
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Timeout';
+        if (!firstFailure) firstFailure = `${trial.id}: ${msg}`;
+        if (msg.includes('Timeout')) continue;
+        throw err;
+      }
       if (res.ok) {
         cachedDiscovery = { cacheKey, model: trial };
         return {

@@ -502,7 +502,7 @@ export function App() {
   const [matchForm, setMatchForm] = useState({ time: '19:00', nextDay: false, home: '', away: '', rules: [defaultRule('body'), defaultRule('total')] as Rule[] }); const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
   const [betForm, setBetForm] = useState({ matchId: '', ruleId: '', selection: 'home' as Selection, note: '', amount: '', lateReceivedAt: '', lateReason: '' }); const [editBetDraft, setEditBetDraft] = useState<(typeof betForm & { betId: string }) | null>(null); const [editMatchSearch, setEditMatchSearch] = useState(''); const [insertAfterBetId, setInsertAfterBetId] = useState<string | null>(null); const [matchSearch, setMatchSearch] = useState(''); const [matchListSearch, setMatchListSearch] = useState(''); const [quickEntryMode, setQuickEntryMode] = useState<'bet' | 'manual'>('bet'); const [quickEntry, setQuickEntry] = useState(''); const [quickCandidates, setQuickCandidates] = useState<{ request: QuickRequest; matches: Match[] } | null>(null); const [quickRuleInput, setQuickRuleInput] = useState(''); const [quickRuleCandidates, setQuickRuleCandidates] = useState<{ request: QuickRuleRequest; matches: Match[] } | null>(null); const [teamForm, setTeamForm] = useState({ name: '', code: '', voiceName: '' }); const [teamSearch, setTeamSearch] = useState(''); const [editingTeamId, setEditingTeamId] = useState<string | null>(null); const [editingTeamCode, setEditingTeamCode] = useState(''); const [editingTeamVoiceName, setEditingTeamVoiceName] = useState(''); const [deletingAllTeams, setDeletingAllTeams] = useState(false); const [recordingTeamId, setRecordingTeamId] = useState<string | null>(null); const [recordingCommonKey, setRecordingCommonKey] = useState<CommonVoiceKey | null>(null); const [voiceClipBusyId, setVoiceClipBusyId] = useState<string | null>(null); const [commonVoiceBusyKey, setCommonVoiceBusyKey] = useState<CommonVoiceKey | null>(null); const [reportSortMode, setReportSortMode] = useState<'latest' | 'ledger'>('latest'); const [confirmation, setConfirmation] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState(''); const [apiKeyConfigured, setApiKeyConfigured] = useState(false); const [fixtureConfig, setFixtureConfig] = useState<FixtureApiConfig | null>(null); const [serverUrlInput, setServerUrlInput] = useState(''); const [apiMessage, setApiMessage] = useState(''); const [automationBusy, setAutomationBusy] = useState(false); const [nextAutomationCheckAt, setNextAutomationCheckAt] = useState<number | null>(null); const [automationClock, setAutomationClock] = useState(Date.now()); const [viberSendBusy, setViberSendBusy] = useState(false);
-  const [fixturePicker, setFixturePicker] = useState<{ match: Match; fixtures: ApiFixture[]; searchDate: string } | null>(null); const [fixtureFilter, setFixtureFilter] = useState(''); const [fixturePickerLoading, setFixturePickerLoading] = useState(false); const [fixtureApplyAllChannels, setFixtureApplyAllChannels] = useState(true);
+  const [fixturePicker, setFixturePicker] = useState<{ match: Match; fixtures: ApiFixture[]; rangeMode: 'night_window' | 'active_day' | 'tomorrow' | 'custom'; searchDate: string; league: string; upcomingOnly: boolean } | null>(null); const [fixtureFilter, setFixtureFilter] = useState(''); const [fixturePickerLoading, setFixturePickerLoading] = useState(false); const [fixtureApplyAllChannels, setFixtureApplyAllChannels] = useState(true);
   const [apiImportModalOpen, setApiImportModalOpen] = useState(false); const [apiImportStep, setApiImportStep] = useState<'select' | 'rules'>('select'); const [apiImportLoading, setApiImportLoading] = useState(false); const [apiImportFixtures, setApiImportFixtures] = useState<ApiFixture[]>([]); const [apiImportPool, setApiImportPool] = useState<Record<number, ApiFixture>>({}); const [apiImportSearch, setApiImportSearch] = useState(''); const [apiImportLeague, setApiImportLeague] = useState('ALL'); const [apiImportRangeMode, setApiImportRangeMode] = useState<'night_window' | 'active_day' | 'tomorrow' | 'custom'>('night_window'); const [apiImportCustomDate, setApiImportCustomDate] = useState(''); const [apiImportUpcomingOnly, setApiImportUpcomingOnly] = useState(false); const [apiImportSelectedIds, setApiImportSelectedIds] = useState<number[]>([]); const [apiImportSwappedIds, setApiImportSwappedIds] = useState<Record<number, boolean>>({}); const [apiImportDrafts, setApiImportDrafts] = useState<Record<number, { bdCode: string; ouCode: string; bodyBaseSide: BodyBaseSide; provisional: boolean }>>({}); const [apiImportTargets, setApiImportTargets] = useState<string[] | null>(null); const [apiImportBdCode, setApiImportBdCode] = useState('1+80'); const [apiImportOuCode, setApiImportOuCode] = useState('2-60'); const [apiImportProvisional, setApiImportProvisional] = useState(true); const [apiImportError, setApiImportError] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false); const [bulkModalOpen, setBulkModalOpen] = useState(false); const [bulkJson, setBulkJson] = useState(''); const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null); const [bulkError, setBulkError] = useState(''); const [bulkTargetChannels, setBulkTargetChannels] = useState<string[] | null>(null); const [bulkApiQueue, setBulkApiQueue] = useState<string[]>([]); const [bulkApiBusy, setBulkApiBusy] = useState(false);
   const [quickTeamModalOpen, setQuickTeamModalOpen] = useState(false); const [matchFormModalOpen, setMatchFormModalOpen] = useState(false); const [onboardingDismissed, setOnboardingDismissed] = useState(false);
@@ -541,6 +541,9 @@ export function App() {
       window.footballPos.ai.getConfig().catch(() => null),
     ]);
     setStore(loadedStore);
+    if (loadedStore.settings.analyticsMultiplier) {
+      setAnalyticsMultiplier(loadedStore.settings.analyticsMultiplier);
+    }
     setFixtureConfig(cfg);
     setServerUrlInput(cfg.serverUrl || cfg.effectiveServerUrl);
     setApiKeyConfigured(cfg.configured);
@@ -2254,6 +2257,120 @@ export function App() {
     minute: '2-digit',
     hour12: false,
   }).format(new Date(iso));
+  const fetchFixturesForWindow = async (
+    baseDate: string,
+    mode: 'night_window' | 'active_day' | 'tomorrow' | 'custom',
+    customDate: string,
+    refresh = false,
+  ): Promise<ApiFixture[]> => {
+    let list: ApiFixture[] = [];
+    if (mode === 'night_window') {
+      const [todayRows, tomorrowRows] = await Promise.all([
+        loadFixtureDate(baseDate, refresh),
+        loadFixtureDate(nextDate(baseDate), refresh),
+      ]);
+      list = [
+        ...todayRows.filter(f => mmTimeHHMM(f.kickoffAt) >= '06:00'),
+        ...tomorrowRows.filter(f => mmTimeHHMM(f.kickoffAt) < '12:00'),
+      ];
+    } else if (mode === 'active_day') {
+      list = await loadFixtureDate(baseDate, refresh);
+    } else if (mode === 'tomorrow') {
+      list = await loadFixtureDate(nextDate(baseDate), refresh);
+    } else {
+      const target = customDate || nextDate(baseDate);
+      list = await loadFixtureDate(target, refresh);
+    }
+    return [...new Map(list.map(item => [item.id, item])).values()]
+      .sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt));
+  };
+  const filterFixturesList = (
+    items: ApiFixture[],
+    searchText: string,
+    league: string,
+    upcomingOnly: boolean,
+  ) => {
+    const q = searchText.trim().toLowerCase();
+    return items.filter(f => {
+      if (league !== 'ALL' && f.league !== league) return false;
+      if (upcomingOnly && finalApiStatuses.has(f.status)) return false;
+      if (!q) return true;
+      return `${f.home} ${f.away} ${f.league} ${f.status}`.toLowerCase().includes(q);
+    });
+  };
+  const renderFixtureRangeControls = (opts: {
+    baseDate: string;
+    search: string;
+    onSearchChange: (v: string) => void;
+    searchPlaceholder: string;
+    autoFocus?: boolean;
+    leagues: string[];
+    league: string;
+    onLeagueChange: (v: string) => void;
+    loading: boolean;
+    onRefresh: () => void;
+    rangeMode: 'night_window' | 'active_day' | 'tomorrow' | 'custom';
+    onRangeModeChange: (mode: 'night_window' | 'active_day' | 'tomorrow' | 'custom') => void;
+    customDate: string;
+    onCustomDateChange: (d: string) => void;
+    upcomingOnly: boolean;
+    onUpcomingOnlyChange: (v: boolean) => void;
+    summaryNode: React.ReactNode;
+  }) => (
+    <>
+      <div className="api-modal-toolbar">
+        <input
+          autoFocus={opts.autoFocus}
+          value={opts.search}
+          onChange={e => opts.onSearchChange(e.target.value)}
+          placeholder={opts.searchPlaceholder}
+        />
+        <select value={opts.league} onChange={e => opts.onLeagueChange(e.target.value)}>
+          <option value="ALL">All Leagues ({opts.leagues.length})</option>
+          {opts.leagues.map(lg => <option key={lg} value={lg}>{lg}</option>)}
+        </select>
+        <button type="button" className="secondary" disabled={opts.loading} onClick={opts.onRefresh}>
+          {opts.loading ? 'Loading…' : '🔄 Refresh'}
+        </button>
+      </div>
+      <div className="api-import-meta-row">
+        <div className="api-range-pills" role="group" aria-label="Match date window">
+          {(
+            [
+              ['night_window', `🌙 ယနေ့+မနက် (${opts.baseDate.slice(5)} → ${nextDate(opts.baseDate).slice(5)} 12:00)`],
+              ['active_day', `📅 ${opts.baseDate}`],
+              ['tomorrow', `☀️ မနက်ဖြန် (${nextDate(opts.baseDate)})`],
+              ['custom', '🗓 Date ရွေးမည်'],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              className={`btn-swap-order ${opts.rangeMode === mode ? 'active-range' : ''}`}
+              onClick={() => opts.onRangeModeChange(mode)}
+            >
+              {label}
+            </button>
+          ))}
+          {opts.rangeMode === 'custom' && (
+            <input
+              type="date"
+              style={{ width: 'auto', padding: '4px 8px', fontSize: '12px' }}
+              value={opts.customDate}
+              onChange={e => opts.onCustomDateChange(e.target.value)}
+            />
+          )}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <label className="check" style={{ margin: 0 }}>
+            <input type="checkbox" checked={opts.upcomingOnly} onChange={e => opts.onUpcomingOnlyChange(e.target.checked)}/>
+            မပြီးသေးသောပွဲများသာ
+          </label>
+          <small className="muted">{opts.summaryNode}</small>
+        </div>
+      </div>
+    </>
+  );
   const loadApiImportList = async (
     mode: 'night_window' | 'active_day' | 'tomorrow' | 'custom' = apiImportRangeMode,
     customDate = apiImportCustomDate,
@@ -2262,26 +2379,7 @@ export function App() {
     setApiImportLoading(true);
     setApiImportError('');
     try {
-      let list: ApiFixture[] = [];
-      if (mode === 'night_window') {
-        const [todayRows, tomorrowRows] = await Promise.all([
-          loadFixtureDate(activeDate, refresh),
-          loadFixtureDate(nextDate(activeDate), refresh),
-        ]);
-        list = [
-          ...todayRows.filter(f => mmTimeHHMM(f.kickoffAt) >= '06:00'),
-          ...tomorrowRows.filter(f => mmTimeHHMM(f.kickoffAt) < '12:00'),
-        ];
-      } else if (mode === 'active_day') {
-        list = await loadFixtureDate(activeDate, refresh);
-      } else if (mode === 'tomorrow') {
-        list = await loadFixtureDate(nextDate(activeDate), refresh);
-      } else {
-        const target = customDate || nextDate(activeDate);
-        list = await loadFixtureDate(target, refresh);
-      }
-      const dedup = [...new Map(list.map(item => [item.id, item])).values()]
-        .sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt));
+      const dedup = await fetchFixturesForWindow(activeDate, mode, customDate, refresh);
       setApiImportFixtures(dedup);
       setApiImportPool(prev => {
         const next = { ...prev };
@@ -2535,8 +2633,9 @@ export function App() {
   };
   const openFixtureForMatch = async (match: Match) => {
     const searchDate = kickoffLocalDate(match.kickoffAt) || (match.time < '06:00' ? nextDate(match.date) : match.date);
-    const fixtures = sortFixturesForMatch(match, await loadFixtureDate(searchDate));
-    setFixtureFilter(''); setFixturePicker({ match, fixtures, searchDate });
+    const fixtures = sortFixturesForMatch(match, await fetchFixturesForWindow(match.date, 'night_window', searchDate, false));
+    setFixtureFilter('');
+    setFixturePicker({ match, fixtures, rangeMode: 'night_window', searchDate, league: 'ALL', upcomingOnly: false });
   };
   const teamMatchesApi = (team: Team | undefined, apiId: number, apiName: string) => {
     if (!team) return false;
@@ -2635,14 +2734,17 @@ export function App() {
       await openFixtureForMatch(match);
     } catch (error) { flash(error instanceof Error ? error.message : 'Fixture ရှာမရပါ။'); }
   };
-  const searchApiFixtureDate = async () => {
+  const reloadFixturePicker = async (
+    mode: 'night_window' | 'active_day' | 'tomorrow' | 'custom',
+    customDate: string,
+    refresh = false,
+  ) => {
     if (!fixturePicker || fixturePickerLoading) return;
     setFixturePickerLoading(true);
     try {
-      const fixtures = await loadFixtureDate(fixturePicker.searchDate, true);
+      const fixtures = await fetchFixturesForWindow(fixturePicker.match.date, mode, customDate, refresh);
       const sorted = sortFixturesForMatch(fixturePicker.match, fixtures);
-      setFixtureFilter('');
-      setFixturePicker(current => current ? { ...current, fixtures: sorted } : null);
+      setFixturePicker(current => current ? { ...current, rangeMode: mode, searchDate: customDate, fixtures: sorted } : null);
     } catch (error) { flash(error instanceof Error ? error.message : 'Fixture ရှာမရပါ။'); }
     finally { setFixturePickerLoading(false); }
   };
@@ -3667,7 +3769,7 @@ export function App() {
         : 'All Dates';
     const selectedMatchOpt = effectiveMatchKey !== 'all' ? matchOptions.find(opt => opt.key === effectiveMatchKey) : undefined;
     const scopeSubtitle = `${dateScopeLabel} · ${effectiveAnalyticsView === 'dai' ? 'Dai View' : 'Player View'} · Multiplier ×${effectiveMultiplier}${selectedMatchOpt ? ` · ${selectedMatchOpt.home} vs ${selectedMatchOpt.away}` : ''}`;
-    const pdfBaseStyle = '@page{margin:8mm}body{font-family:Arial,"Noto Sans Myanmar",sans-serif;padding:0;margin:0;color:#13261a}h1{font-size:15px;margin:0 0 3px}p.sub{margin:0 0 10px;font-size:10px;color:#556b59}table{width:auto;max-width:100%;border-collapse:collapse;font-size:10px}td,th{border:1px solid #8da393;padding:4px 6px;text-align:left}th{background:#d6e7b0;white-space:nowrap}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.positive{color:#137645;font-weight:bold}.negative{color:#b23b36;font-weight:bold}.group-start td{border-top:2px solid #7f9d79}.group-total td{background:#eef5e9;font-weight:bold;border-top:1px solid #9db695;border-bottom:2px solid #7f9d79}.grand-total td{background:#e4eedc;font-weight:bold;border-top:2px solid #6b8b65}';
+    const pdfBaseStyle = '@page{margin:8mm}body{font-family:Arial,"Noto Sans Myanmar",sans-serif;padding:0;margin:0;color:#13261a}h1{font-size:15px;margin:0 0 3px}p.sub{margin:0 0 10px;font-size:10px;color:#556b59}table{width:auto;max-width:100%;border-collapse:collapse;font-size:10px}tr{break-inside:avoid;page-break-inside:avoid}td,th{border:1px solid #8da393;padding:4px 6px;text-align:left}th{background:#d6e7b0;white-space:nowrap}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.positive{color:#137645;font-weight:bold}.negative{color:#b23b36;font-weight:bold}.group-start td{border-top:2px solid #7f9d79}.group-total td{background:#eef5e9;font-weight:bold;border-top:1px solid #9db695;border-bottom:2px solid #7f9d79}.grand-total td{background:#e4eedc;font-weight:bold;border-top:2px solid #6b8b65}';
 
     const exportAnalyticsChannelsPdf = async () => {
       if (!channelRows.length) return flash('PDF ထုတ်ရန် Channel data မရှိပါ။');
@@ -3678,7 +3780,7 @@ export function App() {
       }).join('');
       const overallClass = channelOverallNet > 0 ? 'positive' : channelOverallNet < 0 ? 'negative' : '';
       const footerHtml = `<tr class="grand-total"><td>TOTAL (${channelRows.length} Channels)</td><td class="num positive">+${money(overallTotals.grossWin)}</td><td class="num negative">-${money(overallTotals.grossLoss)}</td><td class="num ${overallClass}"><b>${escapeHtml(signedFmt(channelOverallNet))}</b></td></tr>`;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pdfBaseStyle}</style></head><body><h1>Channel အလိုက် နှိုင်းယှဉ်ချက်</h1><p class="sub">${escapeHtml(scopeSubtitle)}</p><table><thead><tr><th>Channel / ဒိုင်</th><th class="num">WIN (Gross)</th><th class="num">LOSE (Gross)</th><th class="num">Net TOTAL (×${escapeHtml(String(effectiveMultiplier))})</th></tr></thead><tbody>${rowsHtml}</tbody><tfoot>${footerHtml}</tfoot></table></body></html>`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pdfBaseStyle}</style></head><body><h1>Channel အလိုက် နှိုင်းယှဉ်ချက်</h1><p class="sub">${escapeHtml(scopeSubtitle)}</p><table><thead><tr><th>Channel / ဒိုင်</th><th class="num">WIN (Gross)</th><th class="num">LOSE (Gross)</th><th class="num">Net TOTAL (×${escapeHtml(String(effectiveMultiplier))})</th></tr></thead><tbody>${rowsHtml}${footerHtml}</tbody></table></body></html>`;
       if (await window.footballPos.data.exportPdf(`analytics-channels-${dateScopeLabel.replace(/\s+/g, '-')}`, html, { pageSize: 'A5', landscape: false })) {
         flash('Channel နှိုင်းယှဉ်ချက် PDF export ပြီးပါပြီ။');
       }
@@ -3700,7 +3802,7 @@ export function App() {
       }).join('');
       const grandClass = detailGrandNet > 0 ? 'positive' : detailGrandNet < 0 ? 'negative' : '';
       const footerHtml = `<tr class="grand-total"><td colspan="3">GRAND TOTAL (${detailRows.length} ခု)</td><td class="num">${money(detailGrandStake)}</td><td class="num positive">+${money(detailGrandWin)}</td><td class="num negative">-${money(detailGrandLose)}</td><td class="num ${grandClass}">${escapeHtml(signedFmt(detailGrandNet))}</td></tr>`;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pdfBaseStyle}</style></head><body><h1>အသေးစိတ် မှတ်တမ်းများ</h1><p class="sub">${escapeHtml(scopeSubtitle)}</p><table><thead><tr><th>Group</th><th>Bet</th><th>Rule</th><th class="num">ထိုးငွေ</th><th class="num">WIN</th><th class="num">LOSE</th><th class="num">Net (×${escapeHtml(String(effectiveMultiplier))})</th></tr></thead><tbody>${bodyHtml}</tbody><tfoot>${footerHtml}</tfoot></table></body></html>`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pdfBaseStyle}</style></head><body><h1>အသေးစိတ် မှတ်တမ်းများ</h1><p class="sub">${escapeHtml(scopeSubtitle)}</p><table><thead><tr><th>Group</th><th>Bet</th><th>Rule</th><th class="num">ထိုးငွေ</th><th class="num">WIN</th><th class="num">LOSE</th><th class="num">Net (×${escapeHtml(String(effectiveMultiplier))})</th></tr></thead><tbody>${bodyHtml}${footerHtml}</tbody></table></body></html>`;
       if (await window.footballPos.data.exportPdf(`analytics-details-${dateScopeLabel.replace(/\s+/g, '-')}`, html, { pageSize: 'A5', landscape: false })) {
         flash('အသေးစိတ် မှတ်တမ်းများ PDF export ပြီးပါပြီ။');
       }
@@ -3746,7 +3848,21 @@ export function App() {
                   type="number"
                   step="0.01"
                   value={analyticsMultiplier}
-                  onChange={e => setAnalyticsMultiplier(e.target.value)}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setAnalyticsMultiplier(val);
+                    if (val.trim() !== '' && !val.endsWith('.') && Number.isFinite(Number(val))) {
+                      void save({ ...store, settings: { ...store.settings, analyticsMultiplier: val.trim() } });
+                    }
+                  }}
+                  onBlur={() => {
+                    const cleaned = analyticsMultiplier.trim();
+                    const nextVal = cleaned !== '' && Number.isFinite(Number(cleaned)) ? cleaned : '1';
+                    if (nextVal !== analyticsMultiplier) setAnalyticsMultiplier(nextVal);
+                    if (store.settings.analyticsMultiplier !== nextVal) {
+                      void save({ ...store, settings: { ...store.settings, analyticsMultiplier: nextVal } });
+                    }
+                  }}
                   placeholder="1"
                 />
               </label>
@@ -3756,7 +3872,10 @@ export function App() {
                     key={preset}
                     type="button"
                     className={`stake-chip ${analyticsMultiplier === preset ? 'active-chip' : ''}`}
-                    onClick={() => setAnalyticsMultiplier(preset)}
+                    onClick={() => {
+                      setAnalyticsMultiplier(preset);
+                      void save({ ...store, settings: { ...store.settings, analyticsMultiplier: preset } });
+                    }}
                   >
                     ×{preset}
                   </button>
@@ -4317,14 +4436,19 @@ export function App() {
     </form>
   </div></div>}
   {fixturePicker && (() => {
-    const query = fixtureFilter.trim().toLowerCase();
-    const visible = fixturePicker.fixtures.filter(fixture => !query || `${fixture.home} ${fixture.away} ${fixture.league}`.toLowerCase().includes(query)).slice(0, 100);
+    const pickerLeagues = [...new Set(fixturePicker.fixtures.map(f => f.league).filter(Boolean))].sort();
+    const visible = filterFixturesList(
+      fixturePicker.fixtures,
+      fixtureFilter,
+      fixturePicker.league,
+      fixturePicker.upcomingOnly,
+    ).slice(0, 120);
     return (
       <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={() => setFixturePicker(null)}>
         <div className="confirm-modal api-fixture-modal" onClick={e => e.stopPropagation()}>
           <div className="match-exposure-head">
             <div>
-              <p className="eyebrow">LINK API FIXTURE · {fixturePicker.match.date}</p>
+              <p className="eyebrow">LINK API FIXTURE · {fixturePicker.match.date} · {fixturePicker.match.time}</p>
               <h3>Software: {fixturePicker.match.home} <em>vs</em> {fixturePicker.match.away}</h3>
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -4338,11 +4462,31 @@ export function App() {
               ဤနေ့ ({fixturePicker.match.date}) တွင် တူညီသော Match ရှိသည့် Channel အားလုံးသို့ပါ API Link အတူထည့်/ပြင်မည်
             </label>
           )}
-          <div className="api-modal-toolbar">
-            <input autoFocus value={fixtureFilter} onChange={e => setFixtureFilter(e.target.value)} placeholder="🔍 English team or league name ရှာပါ"/>
-            <input type="date" value={fixturePicker.searchDate} onChange={e => setFixturePicker({ ...fixturePicker, searchDate: e.target.value })}/>
-            <button type="button" className="secondary" disabled={fixturePickerLoading} onClick={() => void searchApiFixtureDate()}>{fixturePickerLoading ? 'ရှာနေသည်…' : '🔄 အသစ်ပြန်ယူမည်'}</button>
-          </div>
+          {renderFixtureRangeControls({
+            baseDate: fixturePicker.match.date,
+            search: fixtureFilter,
+            onSearchChange: setFixtureFilter,
+            searchPlaceholder: '🔍 English team or league name ရှာပါ',
+            autoFocus: true,
+            leagues: pickerLeagues,
+            league: fixturePicker.league,
+            onLeagueChange: v => setFixturePicker(curr => curr ? { ...curr, league: v } : null),
+            loading: fixturePickerLoading,
+            onRefresh: () => void reloadFixturePicker(fixturePicker.rangeMode, fixturePicker.searchDate, true),
+            rangeMode: fixturePicker.rangeMode,
+            onRangeModeChange: mode => {
+              setFixturePicker(curr => curr ? { ...curr, rangeMode: mode } : null);
+              void reloadFixturePicker(mode, fixturePicker.searchDate, false);
+            },
+            customDate: fixturePicker.searchDate,
+            onCustomDateChange: d => {
+              setFixturePicker(curr => curr ? { ...curr, searchDate: d } : null);
+              if (d) void reloadFixturePicker('custom', d, false);
+            },
+            upcomingOnly: fixturePicker.upcomingOnly,
+            onUpcomingOnlyChange: v => setFixturePicker(curr => curr ? { ...curr, upcomingOnly: v } : null),
+            summaryNode: <>တွေ့ရှိ: <b>{visible.length}</b> ပွဲ</>,
+          })}
           <small className="muted" style={{ display: 'block', margin: '4px 0 8px' }}>
             API Match ၏ Home/Away နှင့် Software ၏ ဘယ်/ညာကို နှိုင်းပြီး ချိတ်နည်းရွေးပါ (မှားလျှင် result ပြောင်းပြန်ဖြစ်နိုင်သည်)။
           </small>
@@ -4374,13 +4518,12 @@ export function App() {
   })()}
   {apiImportModalOpen && (() => {
     const leagues = [...new Set(apiImportFixtures.map(f => f.league).filter(Boolean))].sort();
-    const q = apiImportSearch.trim().toLowerCase();
-    const visibleFixtures = apiImportFixtures.filter(f => {
-      if (apiImportLeague !== 'ALL' && f.league !== apiImportLeague) return false;
-      if (apiImportUpcomingOnly && finalApiStatuses.has(f.status)) return false;
-      if (!q) return true;
-      return `${f.home} ${f.away} ${f.league} ${f.status}`.toLowerCase().includes(q);
-    });
+    const visibleFixtures = filterFixturesList(
+      apiImportFixtures,
+      apiImportSearch,
+      apiImportLeague,
+      apiImportUpcomingOnly,
+    );
     const effectiveTargets = (apiImportTargets ?? [activeBookmaker]).filter(id => enabledChannels.some(c => c.id === id));
     const selectedFixturesList = apiImportSelectedIds
       .map(id => apiImportPool[id] ?? apiImportFixtures.find(f => f.id === id))
@@ -4422,59 +4565,30 @@ export function App() {
             <button type="button" className="secondary" onClick={() => setApiImportModalOpen(false)}>✕ ပိတ်မည်</button>
           </div>
           {apiImportStep === 'select' ? <>
-            <div className="api-modal-toolbar">
-              <input value={apiImportSearch} onChange={e => setApiImportSearch(e.target.value)} placeholder="🔍 Team or League name ရှာရန်..."/>
-              <select value={apiImportLeague} onChange={e => setApiImportLeague(e.target.value)}>
-                <option value="ALL">All Leagues ({leagues.length})</option>
-                {leagues.map(lg => <option key={lg} value={lg}>{lg}</option>)}
-              </select>
-              <button type="button" className="secondary" disabled={apiImportLoading} onClick={() => void loadApiImportList(apiImportRangeMode, apiImportCustomDate, true)}>
-                {apiImportLoading ? 'Loading…' : '🔄 Refresh'}
-              </button>
-            </div>
-            <div className="api-import-meta-row">
-              <div className="api-range-pills" role="group" aria-label="Match date window">
-                {(
-                  [
-                    ['night_window', `🌙 ယနေ့+မနက် (${activeDate.slice(5)} → ${nextDate(activeDate).slice(5)} 12:00)`],
-                    ['active_day', `📅 ${activeDate}`],
-                    ['tomorrow', `☀️ မနက်ဖြန် (${nextDate(activeDate)})`],
-                    ['custom', '🗓 Date ရွေးမည်'],
-                  ] as const
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`btn-swap-order ${apiImportRangeMode === mode ? 'active-range' : ''}`}
-                    onClick={() => {
-                      setApiImportRangeMode(mode);
-                      void loadApiImportList(mode, apiImportCustomDate, false);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-                {apiImportRangeMode === 'custom' && (
-                  <input
-                    type="date"
-                    style={{ width: 'auto', padding: '4px 8px', fontSize: '12px' }}
-                    value={apiImportCustomDate}
-                    onChange={e => {
-                      const d = e.target.value;
-                      setApiImportCustomDate(d);
-                      if (d) void loadApiImportList('custom', d, false);
-                    }}
-                  />
-                )}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <label className="check" style={{ margin: 0 }}>
-                  <input type="checkbox" checked={apiImportUpcomingOnly} onChange={e => setApiImportUpcomingOnly(e.target.checked)}/>
-                  မပြီးသေးသောပွဲများသာ
-                </label>
-                <small className="muted">တွေ့ရှိ: <b>{visibleFixtures.length}</b> · ရွေးထားသည်: <b>{apiImportSelectedIds.length}</b> (<b>{activeDate}</b> စာရင်းထဲသိမ်းမည်)</small>
-              </div>
-            </div>
+            {renderFixtureRangeControls({
+              baseDate: activeDate,
+              search: apiImportSearch,
+              onSearchChange: setApiImportSearch,
+              searchPlaceholder: '🔍 Team or League name ရှာရန်...',
+              leagues,
+              league: apiImportLeague,
+              onLeagueChange: setApiImportLeague,
+              loading: apiImportLoading,
+              onRefresh: () => void loadApiImportList(apiImportRangeMode, apiImportCustomDate, true),
+              rangeMode: apiImportRangeMode,
+              onRangeModeChange: mode => {
+                setApiImportRangeMode(mode);
+                void loadApiImportList(mode, apiImportCustomDate, false);
+              },
+              customDate: apiImportCustomDate,
+              onCustomDateChange: d => {
+                setApiImportCustomDate(d);
+                if (d) void loadApiImportList('custom', d, false);
+              },
+              upcomingOnly: apiImportUpcomingOnly,
+              onUpcomingOnlyChange: setApiImportUpcomingOnly,
+              summaryNode: <>တွေ့ရှိ: <b>{visibleFixtures.length}</b> · ရွေးထားသည်: <b>{apiImportSelectedIds.length}</b> (<b>{activeDate}</b> စာရင်းထဲသိမ်းမည်)</>,
+            })}
             <div className="table-wrap api-modal-table-wrap">
               {apiImportLoading && apiImportFixtures.length === 0 ? (
                 <p className="empty">API fixtures ရယူနေသည်…</p>
