@@ -42,7 +42,7 @@ export function App() {
   const [bulkApiQueue, setBulkApiQueue] = useState<string[]>([]); const [bulkApiBusy, setBulkApiBusy] = useState(false);
   const [aiConfig, setAiConfig] = useState<AiConfigView | null>(null);
   const [aiAutoMapSignal, setAiAutoMapSignal] = useState(0);
-  const [cloneModalOpen, setCloneModalOpen] = useState(false); const [cloneTargets, setCloneTargets] = useState<string[]>([]); const [cloneSyncTeams, setCloneSyncTeams] = useState(true); const [cloneBackfillApi, setCloneBackfillApi] = useState(true); const [cloneBusy, setCloneBusy] = useState(false);
+  const [cloneModalOpen, setCloneModalOpen] = useState(false); const [cloneTargets, setCloneTargets] = useState<string[]>([]); const [cloneMatchIds, setCloneMatchIds] = useState<string[]>([]); const [cloneMatchSearch, setCloneMatchSearch] = useState(''); const [cloneSyncTeams, setCloneSyncTeams] = useState(true); const [cloneBackfillApi, setCloneBackfillApi] = useState(true); const [cloneBusy, setCloneBusy] = useState(false);
   const fixtureDateCache = useRef(new Map<string, ApiFixture[]>());
   const checkApiResultsRef = useRef<(manual?: boolean) => Promise<void>>(async () => undefined);
   const voiceRunRef = useRef(0);
@@ -340,6 +340,8 @@ export function App() {
   const closeConfirm = (confirmed: boolean) => { confirmation?.resolve(confirmed); setConfirmation(null); };
   const openCloneModal = () => {
     setCloneTargets(otherChannels.map(channel => channel.id));
+    setCloneMatchIds(dayMatches.map(match => match.id));
+    setCloneMatchSearch('');
     setCloneSyncTeams(true);
     setCloneBackfillApi(true);
     setCloneModalOpen(true);
@@ -349,14 +351,17 @@ export function App() {
     const targetIds = cloneTargets.filter(id => otherChannels.some(channel => channel.id === id));
     if (!targetIds.length) return flash('ကူးထည့်မည့် Channel အနည်းဆုံး ၁ ခု ရွေးချယ်ပါ။');
     if (!dayMatches.length) return flash(`${activeDate} အတွက် ကူးရန် Match မရှိပါ။`);
+    const selectedIdSet = new Set(cloneMatchIds);
+    const selectedMatches = dayMatches.filter(match => selectedIdSet.has(match.id));
+    if (!selectedMatches.length) return flash('ကူးထည့်မည့် Match အနည်းဆုံး ၁ ပွဲ ရွေးချယ်ပါ။');
     setCloneBusy(true);
     try {
       let workingTeams = [...allTeams];
       let workingMatches = [...matches];
-      const referencedNames = new Set(dayMatches.flatMap(match => [normalizeTeamName(match.home), normalizeTeamName(match.away)]));
+      const referencedNames = new Set(selectedMatches.flatMap(match => [normalizeTeamName(match.home), normalizeTeamName(match.away)]));
       const sourceTeams = teams.filter(team => referencedNames.has(normalizeTeamName(team.name)));
       const now = new Date().toISOString();
-      let createdMatchCount = 0; let updatedApiCount = 0; let createdTeamCount = 0; let copiedVoiceCount = 0;
+      let createdMatchCount = 0; let updatedApiCount = 0; let skippedExistingCount = 0; let createdTeamCount = 0; let copiedVoiceCount = 0;
 
       for (const destId of targetIds) {
         let nameMap = new Map<string, string>();
@@ -370,7 +375,7 @@ export function App() {
         const destDayMatches = workingMatches.filter(match => match.date === activeDate && match.bookmaker === destId);
         const usedFixtureIds = new Set(destDayMatches.filter(match => match.apiFixtureId).map(match => match.apiFixtureId as number));
 
-        for (const source of dayMatches) {
+        for (const source of selectedMatches) {
           const destHome = nameMap.get(normalizeTeamName(source.home)) ?? source.home;
           const destAway = nameMap.get(normalizeTeamName(source.away)) ?? source.away;
           const existing = findSameMatchInChannel(destDayMatches, destHome, destAway, source.apiFixtureId);
@@ -415,7 +420,7 @@ export function App() {
             createdMatchCount += 1;
           } else if (cloneBackfillApi && source.apiFixtureId) {
             const conflictWithOther = existing.apiFixtureId !== source.apiFixtureId && usedFixtureIds.has(source.apiFixtureId);
-            if (conflictWithOther) continue;
+            if (conflictWithOther) { skippedExistingCount += 1; continue; }
             const sidesSwapped = normalizeTeamName(existing.home) === normalizeTeamName(destAway)
               && normalizeTeamName(existing.away) === normalizeTeamName(destHome);
             const expectedReversed = sidesSwapped ? !Boolean(source.apiSidesReversed) : Boolean(source.apiSidesReversed);
@@ -426,7 +431,7 @@ export function App() {
                 || existing.kickoffAt !== source.kickoffAt
                 || existing.apiStatus !== source.apiStatus
               ));
-            if (!needsSync) continue;
+            if (!needsSync) { skippedExistingCount += 1; continue; }
             usedFixtureIds.add(source.apiFixtureId);
             const canSyncResult = (existing.homeScore === null && existing.awayScore === null && !existing.postponed)
               || existing.resultSource === 'api-football';
@@ -455,6 +460,8 @@ export function App() {
             const dIdx = destDayMatches.findIndex(match => match.id === existing.id);
             if (dIdx !== -1) destDayMatches[dIdx] = updated;
             updatedApiCount += 1;
+          } else {
+            skippedExistingCount += 1;
           }
         }
       }
@@ -462,9 +469,9 @@ export function App() {
       await save({ ...store, teams: workingTeams, matches: workingMatches });
       setCloneModalOpen(false);
       if (!createdMatchCount && !updatedApiCount && !createdTeamCount && !copiedVoiceCount) {
-        flash('ရွေးထားသော Channel များတွင် ယနေ့ Match နှင့် API Link များ တူညီပြီးသားဖြစ်သည်။');
+        flash('ရွေးထားသော Match များသည် Target Channel များတွင် ရှိပြီးသားဖြစ်၍ ကျော်ခဲ့ပါသည်။');
       } else {
-        flash(`Channel ${targetIds.length} ခုသို့ Match ${createdMatchCount} ပွဲ${updatedApiCount ? ` · API Link ${updatedApiCount} ခု` : ''}${createdTeamCount ? ` · Team ${createdTeamCount} သင်း` : ''}${copiedVoiceCount ? ` · Voice ${copiedVoiceCount} ခု` : ''} ကူးပြီးပါပြီ။`);
+        flash(`Channel ${targetIds.length} ခုသို့ Match ${createdMatchCount} ပွဲ${updatedApiCount ? ` · API Link ${updatedApiCount} ခု` : ''}${skippedExistingCount ? ` · ရှိပြီးသား ${skippedExistingCount} ခုကျော်` : ''}${createdTeamCount ? ` · Team ${createdTeamCount} သင်း` : ''}${copiedVoiceCount ? ` · Voice ${copiedVoiceCount} ခု` : ''} ကူးပြီးပါပြီ။`);
       }
     } catch (error) {
       flash(error instanceof Error ? error.message : 'Match များကို မကူးနိုင်ပါ။');
@@ -1138,41 +1145,139 @@ export function App() {
     />
   )}
   </div>
-  {cloneModalOpen && <div className="confirm-overlay" role="dialog" aria-modal="true"><div className="confirm-modal clone-modal">
-    <h3>Match များကို အခြား Channel များသို့ ကူးမည်</h3>
-    <p>မူရင်း: <b>{activeChannel?.name ?? activeBookmaker}</b> ({activeDate}) · Match <b>{dayMatches.length}</b> ပွဲ (API ချိတ်ပြီး <b>{dayMatches.filter(m => m.apiFixtureId).length}</b> ပွဲ)</p>
-    <div className="viber-channel-selector" style={{ margin: '10px 0' }}>
-      <div className="analytics-filter-head" style={{ marginBottom: '8px' }}>
-        <span className="viber-channel-selector-title" style={{ margin: 0 }}>ကူးထည့်မည့် Channel များ ({cloneTargets.length}/{otherChannels.length})</span>
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button type="button" className="link" onClick={() => setCloneTargets(otherChannels.map(channel => channel.id))}>အားလုံးရွေး</button>
-          <button type="button" className="link" onClick={() => setCloneTargets([])}>ရှင်းမည်</button>
+  {cloneModalOpen && (() => {
+    const selectedIdSet = new Set(cloneMatchIds);
+    const selectedCloneCount = dayMatches.filter(m => selectedIdSet.has(m.id)).length;
+    const targetIdSet = new Set(cloneTargets);
+    const activeTargetMatchesByChannel = otherChannels
+      .filter(c => targetIdSet.has(c.id))
+      .map(c => matches.filter(m => m.date === activeDate && m.bookmaker === c.id));
+    const q = cloneMatchSearch.trim().toLowerCase();
+    const visibleCloneMatches = q
+      ? dayMatches.filter(m => {
+        const homeCode = teams.find(t => t.name === m.home)?.code ?? '';
+        const awayCode = teams.find(t => t.name === m.away)?.code ?? '';
+        const rulesText = m.rules.filter(r => r.status !== 'closed').map(r => r.code).join(' ');
+        return `${m.time} ${m.home} ${awayCode} ${homeCode} ${m.away} ${rulesText}`.toLowerCase().includes(q);
+      })
+      : dayMatches;
+
+    return <div className="confirm-overlay" role="dialog" aria-modal="true" onClick={() => !cloneBusy && setCloneModalOpen(false)}><div className="confirm-modal clone-modal" onClick={e => e.stopPropagation()}>
+      <div className="match-exposure-head">
+        <div>
+          <p className="eyebrow">CLONE MATCHES · {activeDate}</p>
+          <h3>Match များကို အခြား Channel များသို့ ကူးမည်</h3>
+        </div>
+        <button type="button" className="secondary" disabled={cloneBusy} onClick={() => setCloneModalOpen(false)}>✕ ပိတ်မည်</button>
+      </div>
+      <p style={{ margin: '0 0 2px' }}>မူရင်း: <b>{activeChannel?.name ?? activeBookmaker}</b> · Match <b>{dayMatches.length}</b> ပွဲ (API ချိတ်ပြီး <b>{dayMatches.filter(m => m.apiFixtureId).length}</b> ပွဲ)</p>
+
+      <div className="viber-channel-selector">
+        <div className="analytics-filter-head" style={{ marginBottom: '6px' }}>
+          <span className="viber-channel-selector-title" style={{ margin: 0 }}>ကူးမည့် Match များ ({selectedCloneCount}/{dayMatches.length})</span>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button type="button" className="link" onClick={() => setCloneMatchIds(dayMatches.map(m => m.id))}>အားလုံးရွေး</button>
+            {activeTargetMatchesByChannel.length > 0 && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  const missingSomewhere = dayMatches
+                    .filter(m => activeTargetMatchesByChannel.some(list => !findSameMatchInChannel(list, m.home, m.away, m.apiFixtureId)))
+                    .map(m => m.id);
+                  setCloneMatchIds(missingSomewhere);
+                }}
+              >
+                မရှိသေးသောပွဲသာရွေး
+              </button>
+            )}
+            <button type="button" className="link" onClick={() => setCloneMatchIds([])}>ရှင်းမည်</button>
+          </div>
+        </div>
+        <input
+          type="text"
+          className="clone-match-search"
+          value={cloneMatchSearch}
+          onChange={e => setCloneMatchSearch(e.target.value)}
+          placeholder="🔍 Match / အသင်း / rule ရှာရန်..."
+        />
+        <div className="clone-match-list">
+          {visibleCloneMatches.length === 0 ? (
+            <div className="clone-match-empty">ကိုက်ညီသော Match မတွေ့ပါ</div>
+          ) : visibleCloneMatches.map(m => {
+            const isSelected = selectedIdSet.has(m.id);
+            const activeRules = m.rules.filter(r => r.status !== 'closed');
+            const displayRules = activeRules.length ? activeRules : m.rules.slice(-2);
+            const existingInTargets = activeTargetMatchesByChannel.filter(list =>
+              Boolean(findSameMatchInChannel(list, m.home, m.away, m.apiFixtureId))
+            ).length;
+            return (
+              <label key={m.id} className={`clone-match-row ${isSelected ? 'active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  onChange={e => setCloneMatchIds(curr => e.target.checked ? [...new Set([...curr, m.id])] : curr.filter(id => id !== m.id))}
+                />
+                <span className="clone-match-time">{m.time}</span>
+                <div className="clone-match-info">
+                  <div className="clone-match-title">
+                    <b>{m.home}</b> <em>vs</em> <b>{m.away}</b>
+                  </div>
+                  <div className="clone-match-meta">
+                    {displayRules.map(r => (
+                      <span key={r.id} className="clone-match-rule">
+                        {r.market === 'body' ? 'BD' : 'O/U'} {r.code}
+                      </span>
+                    ))}
+                    <span className={`clone-match-api ${m.apiFixtureId ? 'linked' : ''}`}>
+                      {m.apiFixtureId ? `✓ #${m.apiFixtureId}` : '⚠ API မရှိ'}
+                    </span>
+                  </div>
+                </div>
+                {existingInTargets > 0 && (
+                  <span className="clone-match-exists">
+                    {existingInTargets === activeTargetMatchesByChannel.length ? 'အားလုံးရှိပြီး (Skip)' : `${existingInTargets}/${activeTargetMatchesByChannel.length} ရှိပြီး`}
+                  </span>
+                )}
+              </label>
+            );
+          })}
         </div>
       </div>
-      <div className="viber-channel-chips">
-        {otherChannels.map(channel => {
-          const checked = cloneTargets.includes(channel.id);
-          const existingCount = matches.filter(m => m.date === activeDate && m.bookmaker === channel.id).length;
-          return (
-            <label key={channel.id} className={`viber-channel-chip ${checked ? 'active' : ''}`}>
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={e => setCloneTargets(current => e.target.checked ? [...new Set([...current, channel.id])] : current.filter(id => id !== channel.id))}
-              />
-              <span>{channel.name} <small style={{ opacity: 0.7 }}>({existingCount} ပွဲ)</small></span>
-            </label>
-          );
-        })}
+
+      <div className="viber-channel-selector">
+        <div className="analytics-filter-head" style={{ marginBottom: '8px' }}>
+          <span className="viber-channel-selector-title" style={{ margin: 0 }}>ကူးထည့်မည့် Channel များ ({cloneTargets.length}/{otherChannels.length})</span>
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button type="button" className="link" onClick={() => setCloneTargets(otherChannels.map(channel => channel.id))}>အားလုံးရွေး</button>
+            <button type="button" className="link" onClick={() => setCloneTargets([])}>ရှင်းမည်</button>
+          </div>
+        </div>
+        <div className="viber-channel-chips">
+          {otherChannels.map(channel => {
+            const checked = cloneTargets.includes(channel.id);
+            const existingCount = matches.filter(m => m.date === activeDate && m.bookmaker === channel.id).length;
+            return (
+              <label key={channel.id} className={`viber-channel-chip ${checked ? 'active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={e => setCloneTargets(current => e.target.checked ? [...new Set([...current, channel.id])] : current.filter(id => id !== channel.id))}
+                />
+                <span>{channel.name} <small style={{ opacity: 0.7 }}>({existingCount} ပွဲ)</small></span>
+              </label>
+            );
+          })}
+        </div>
       </div>
-    </div>
-    <div className="clone-options">
-      <label className="check"><input type="checkbox" checked={cloneSyncTeams} onChange={e => setCloneSyncTeams(e.target.checked)}/> မရှိသေးသော Team + Short Code + Voice များကိုပါ ကူးမည်</label>
-      <label className="check"><input type="checkbox" checked={cloneBackfillApi} onChange={e => setCloneBackfillApi(e.target.checked)}/> ရှိပြီးသား Match များတွင် API Link မရှိသေးပါက မူရင်းမှ ဖြည့်ပေးမည်</label>
-    </div>
-    <small className="viber-channel-hint" style={{ marginBottom: '12px' }}>ရှိပြီးသား Match များကို Duplicate ထပ်မထည့်ပါ။ API Link &amp; ဘက်ပြောင်း Sync ကိုသာ Update လုပ်ပေးမည် (Bets များကို မထိပါ)။</small>
-    <div><button type="button" className="secondary" disabled={cloneBusy} onClick={() => setCloneModalOpen(false)}>မလုပ်တော့ပါ</button><button type="button" disabled={cloneBusy || cloneTargets.length === 0} onClick={() => void cloneMatchesToChannels()}>{cloneBusy ? 'ကူးနေသည်…' : `Channel ${cloneTargets.length} ခုသို့ ကူးမည်`}</button></div>
-  </div></div>}
+      <div className="clone-options">
+        <label className="check"><input type="checkbox" checked={cloneSyncTeams} onChange={e => setCloneSyncTeams(e.target.checked)}/> မရှိသေးသော Team + Short Code + Voice များကိုပါ ကူးမည်</label>
+        <label className="check"><input type="checkbox" checked={cloneBackfillApi} onChange={e => setCloneBackfillApi(e.target.checked)}/> ရှိပြီးသား Match များတွင် API Link မရှိသေးပါက မူရင်းမှ ဖြည့်ပေးမည်</label>
+      </div>
+      <small className="viber-channel-hint" style={{ marginTop: 0 }}>ရှိပြီးသား Match များကို Duplicate ထပ်မထည့်ဘဲ အလိုအလျောက် Skip လုပ်ပါမည် (Bets များကို မထိပါ)။</small>
+      <div className="clone-modal-actions"><button type="button" className="secondary" disabled={cloneBusy} onClick={() => setCloneModalOpen(false)}>မလုပ်တော့ပါ</button><button type="button" disabled={cloneBusy || cloneTargets.length === 0 || selectedCloneCount === 0} onClick={() => void cloneMatchesToChannels()}>{cloneBusy ? 'ကူးနေသည်…' : `Match ${selectedCloneCount} ပွဲ → Channel ${cloneTargets.length} ခုသို့ ကူးမည်`}</button></div>
+    </div></div>;
+  })()}
   {fixturePicker && (() => {
     const pickerLeagues = [...new Set(fixturePicker.fixtures.map(f => f.league).filter(Boolean))].sort();
     const visible = filterFixturesList(
