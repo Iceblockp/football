@@ -501,6 +501,9 @@ export function automatedReport(store: Store, date: string, bookmaker: Bookmaker
   return { title: `football-settlement-${channelFileName(store, bookmaker)}-${date}`, html, count: settlements.length };
 }
 
+export const cleanShortCode = (raw: string) => raw.trim().toLowerCase().replace(/\s+/g, '');
+export const isValidShortCode = (code: string) => /^[a-z0-9]+$/.test(code);
+
 export function buildNewTeam(
   channelTeams: Team[],
   bookmaker: Bookmaker,

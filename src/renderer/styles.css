@@ -537,6 +537,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
 :root[data-theme="dark"] .ai-config-summary,:root[data-theme="dark"] .ai-custom-config,:root[data-theme="dark"] .ai-voice-box,:root[data-theme="dark"] .ai-transcript-box,:root[data-theme="dark"] .ai-saved-presets{background:#1d2b22;border-color:#2e4234}
 :root[data-theme="dark"] .ai-preset-pill{background:#18241d;border-color:#2e4234}
 :root[data-theme="dark"] .ai-uncertain-row{background:#2d2618}
+:root[data-theme="dark"] .ai-invalid-input{background:#3a1d1c!important;border-color:#e06c66!important;color:#ffdad7!important}
+.api-step2-teams-row{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}
+.inline-team-cell{display:flex;flex-direction:column;gap:3px;min-width:90px}
+.inline-team-code-row{display:flex;align-items:center;gap:4px}
+.inline-team-code-input{width:72px!important;padding:2px 6px!important;font-size:11px!important;font-weight:700;text-transform:lowercase;border-radius:5px}
+.inline-team-code-locked{display:inline-block;padding:2px 7px;font-size:11px;font-weight:700;border-radius:5px;background:#e8f2e4;color:#275232;border:1px solid #c5dac0}
+:root[data-theme="dark"] .inline-team-code-locked{background:#1f3426;color:#b8dfc2;border-color:#34563f}
 
 
 

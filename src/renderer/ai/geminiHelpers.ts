@@ -11,6 +11,7 @@ import type {
   Team,
   ViewMode,
 } from '../../shared/models';
+import { cleanShortCode, normalizeTeamName, suggestApiShortCode } from '../utils/betting';
 
 export interface AiExtractedMatchDraft {
   id: string;
@@ -18,9 +19,12 @@ export interface AiExtractedMatchDraft {
   time: string;
   home: string;
   away: string;
+  homeCode: string;
+  awayCode: string;
   bdCode: string;
   ouCode: string;
   bodyBaseSide: BodyBaseSide;
+  provisional: boolean;
   note: string;
 }
 
@@ -118,6 +122,7 @@ export async function extractMatchesWithAi(input: {
   text?: string;
   media?: AiMediaPart[];
   teams: Team[];
+  allTeams?: Team[];
   defaultBdCode: string;
   defaultOuCode: string;
 }): Promise<{ drafts: AiExtractedMatchDraft[]; modelUsed: string }> {
@@ -150,6 +155,22 @@ export async function extractMatchesWithAi(input: {
 
   const parsed = parseGeminiJson<{ matches?: Array<Record<string, unknown>> }>(res.text);
   const rawList = Array.isArray(parsed.matches) ? parsed.matches : [];
+  const usedCodes = new Set(input.teams.map(t => cleanShortCode(t.code)).filter(Boolean));
+  const newCodeByTeam = new Map<string, string>();
+  const resolveDraftCode = (rawTeamName: string): string => {
+    const norm = normalizeTeamName(rawTeamName);
+    const existing = input.teams.find(t => normalizeTeamName(t.name) === norm);
+    if (existing) return existing.code;
+    const assigned = newCodeByTeam.get(norm);
+    if (assigned) return assigned;
+    const donor = input.allTeams?.find(t => normalizeTeamName(t.name) === norm);
+    const donorCode = donor ? cleanShortCode(donor.code) : '';
+    const picked = donorCode && !usedCodes.has(donorCode)
+      ? (() => { usedCodes.add(donorCode); return donorCode; })()
+      : suggestApiShortCode(rawTeamName, usedCodes);
+    newCodeByTeam.set(norm, picked);
+    return picked;
+  };
   const drafts: AiExtractedMatchDraft[] = rawList
     .map((row, idx): AiExtractedMatchDraft | null => {
       const home = cleanText(row.home);
@@ -163,9 +184,12 @@ export async function extractMatchesWithAi(input: {
         time,
         home,
         away,
+        homeCode: resolveDraftCode(home),
+        awayCode: resolveDraftCode(away),
         bdCode: cleanText(row.bdCode).toUpperCase().replace(/\s+/g, '') || input.defaultBdCode,
         ouCode: cleanText(row.ouCode).toUpperCase().replace(/\s+/g, '') || input.defaultOuCode,
         bodyBaseSide: row.bodyBaseSide === 'away' ? 'away' : 'home',
+        provisional: false,
         note: cleanText(row.note),
       };
     })

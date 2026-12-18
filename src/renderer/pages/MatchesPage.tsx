@@ -20,12 +20,14 @@ import { BandFields, FixtureRangeControls, MatchCard, RuleEditor, TeamSelect } f
 import {
   action,
   buildNewTeam,
+  cleanShortCode,
   defaultRule,
   ensureTeamsInChannel,
   filterFixturesList,
   finalApiStatuses,
   findSameMatchInChannel,
   findUnconfirmedCustomRule,
+  isValidShortCode,
   kickoffIso,
   kickoffLocalDate,
   learnApiTeamsForChannel,
@@ -147,10 +149,11 @@ export function MatchesPage({
   const [apiImportSelectedIds, setApiImportSelectedIds] = useState<number[]>([]);
   const [apiImportSwappedIds, setApiImportSwappedIds] = useState<Record<number, boolean>>({});
   const [apiImportDrafts, setApiImportDrafts] = useState<Record<number, { bdCode: string; ouCode: string; bodyBaseSide: BodyBaseSide; provisional: boolean }>>({});
+  const [apiImportTeamCodes, setApiImportTeamCodes] = useState<Record<string, string>>({});
   const [apiImportTargets, setApiImportTargets] = useState<string[] | null>(null);
   const [apiImportBdCode, setApiImportBdCode] = useState('1+80');
   const [apiImportOuCode, setApiImportOuCode] = useState('2-60');
-  const [apiImportProvisional, setApiImportProvisional] = useState(true);
+  const [apiImportProvisional, setApiImportProvisional] = useState(false);
   const [apiImportError, setApiImportError] = useState('');
 
   const resetMatchForm = useCallback(() => {
@@ -425,13 +428,17 @@ export function MatchesPage({
 
     const activeUsedCodes = new Set(teams.map(t => t.code.toLowerCase()));
     const createdActiveTeams: Team[] = [];
-    const ensureLocalTeam = (rawName: string): Team => {
+    const ensureLocalTeam = (rawName: string, requestedCode?: string): Team => {
       const cleanName = rawName.trim();
       const existing = [...teams, ...createdActiveTeams].find(t => normalizeTeamName(t.name) === normalizeTeamName(cleanName));
       if (existing) return existing;
       const donor = allTeams.find(t => normalizeTeamName(t.name) === normalizeTeamName(cleanName));
-      const code = donor?.code && !activeUsedCodes.has(donor.code.toLowerCase())
-        ? (() => { activeUsedCodes.add(donor.code.toLowerCase()); return donor.code.toLowerCase(); })()
+      const cleanedReq = requestedCode ? cleanShortCode(requestedCode) : '';
+      const preferred = cleanedReq && isValidShortCode(cleanedReq) && !activeUsedCodes.has(cleanedReq)
+        ? cleanedReq
+        : (donor?.code && !activeUsedCodes.has(donor.code.toLowerCase()) ? donor.code.toLowerCase() : '');
+      const code = preferred
+        ? (() => { activeUsedCodes.add(preferred); return preferred; })()
         : suggestApiShortCode(cleanName, activeUsedCodes);
       const created: Team = {
         id: uid(),
@@ -449,8 +456,8 @@ export function MatchesPage({
 
     const resolvedDrafts = drafts.map(d => ({
       ...d,
-      homeTeam: ensureLocalTeam(d.home),
-      awayTeam: ensureLocalTeam(d.away),
+      homeTeam: ensureLocalTeam(d.home, d.homeCode),
+      awayTeam: ensureLocalTeam(d.away, d.awayCode),
     }));
 
     let workingTeams = [...allTeams];
@@ -491,10 +498,11 @@ export function MatchesPage({
         const rules: Rule[] = [];
         if (d.bdCode.trim()) {
           const bdRule = ruleFromCode('body', d.bdCode.trim(), store.settings.customRuleAliases);
-          rules.push({ ...bdRule, bodyBaseSide: d.bodyBaseSide });
+          rules.push({ ...bdRule, bodyBaseSide: d.bodyBaseSide, provisional: Boolean(d.provisional) });
         }
         if (d.ouCode.trim()) {
-          rules.push(ruleFromCode('total', d.ouCode.trim(), store.settings.customRuleAliases));
+          const ouRule = ruleFromCode('total', d.ouCode.trim(), store.settings.customRuleAliases);
+          rules.push({ ...ouRule, provisional: Boolean(d.provisional) });
         }
         const created: Match = {
           id: uid(),
@@ -626,11 +634,22 @@ export function MatchesPage({
     setApiImportSelectedIds([]);
     setApiImportSwappedIds({});
     setApiImportDrafts({});
+    setApiImportTeamCodes({});
+    setApiImportProvisional(false);
     setApiImportPool({});
     setApiImportTargets([activeBookmaker]);
     setApiImportError('');
     await loadApiImportList('night_window', tomorrow, false);
   };
+
+  const apiTeamCodeKey = (apiId?: number, apiName?: string) =>
+    (apiId ? `id:${apiId}` : `name:${normalizeApiName(apiName ?? '')}`);
+
+  const findActiveApiTeam = (apiId: number, apiName: string) =>
+    teams.find(t =>
+      (t.apiTeamId && t.apiTeamId === apiId)
+      || Boolean(t.apiName && normalizeApiName(t.apiName) === normalizeApiName(apiName))
+      || normalizeTeamName(t.name) === normalizeTeamName(apiName));
 
   const goToApiImportRulesStep = () => {
     setApiImportError('');
@@ -649,6 +668,29 @@ export function MatchesPage({
             bodyBaseSide: 'home',
             provisional: apiImportProvisional,
           };
+        }
+      }
+      return next;
+    });
+    const usedCodes = new Set(teams.map(t => t.code.toLowerCase()));
+    const selectedList = apiImportSelectedIds
+      .map(id => apiImportPool[id] ?? apiImportFixtures.find(f => f.id === id))
+      .filter((f): f is ApiFixture => Boolean(f));
+    setApiImportTeamCodes(prev => {
+      const next = { ...prev };
+      for (const k of Object.keys(next)) {
+        if (next[k]) usedCodes.add(next[k].toLowerCase());
+      }
+      for (const f of selectedList) {
+        for (const [apiId, apiName] of [[f.homeId, f.home], [f.awayId, f.away]] as const) {
+          if (findActiveApiTeam(apiId, apiName)) continue;
+          const key = apiTeamCodeKey(apiId, apiName);
+          if (next[key]) continue;
+          const donor = resolveApiKnownTeam(apiId, apiName);
+          const preferred = donor?.code && !usedCodes.has(donor.code.toLowerCase())
+            ? (() => { usedCodes.add(donor.code.toLowerCase()); return donor.code.toLowerCase(); })()
+            : suggestApiShortCode(donor?.name ?? apiName, usedCodes);
+          next[key] = preferred;
         }
       }
       return next;
@@ -678,6 +720,30 @@ export function MatchesPage({
       .map(id => apiImportPool[id] ?? apiImportFixtures.find(f => f.id === id))
       .filter((f): f is ApiFixture => Boolean(f));
     if (!selectedFixtures.length) return setApiImportError('ထည့်သွင်းမည့် Match အနည်းဆုံး ၁ ပွဲ ရွေးချယ်ပါ။');
+
+    const activeTeamByCode = new Map(teams.map(t => [t.code.toLowerCase(), t]));
+    const batchTeamCodes = new Map<string, { key: string; name: string }>();
+    for (const fixture of selectedFixtures) {
+      for (const [apiId, apiName] of [[fixture.homeId, fixture.home], [fixture.awayId, fixture.away]] as const) {
+        if (findActiveApiTeam(apiId, apiName)) continue;
+        const key = apiTeamCodeKey(apiId, apiName);
+        const donor = resolveApiKnownTeam(apiId, apiName);
+        const displayName = donor?.name ?? apiName;
+        const code = cleanShortCode(apiImportTeamCodes[key] ?? '');
+        if (!code || !isValidShortCode(code)) {
+          return setApiImportError(`${displayName}: Short code ကို a-z, 0-9 ဖြင့်သာ ထည့်ပါ (ဥပမာ ars)။`);
+        }
+        const existingOwner = activeTeamByCode.get(code);
+        if (existingOwner) {
+          return setApiImportError(`“${displayName}” ၏ Short code “${code}” သည် ရှိပြီးသား “${existingOwner.name}” နှင့် တူနေပါသည်။`);
+        }
+        const batchOwner = batchTeamCodes.get(code);
+        if (batchOwner && batchOwner.key !== key) {
+          return setApiImportError(`Short code “${code}” သည် “${batchOwner.name}” နှင့် “${displayName}” တွင် ထပ်နေပါသည်။`);
+        }
+        batchTeamCodes.set(code, { key, name: displayName });
+      }
+    }
 
     const customAliases = store.settings.customRuleAliases;
     const parsedByFixture = new Map<number, {
@@ -753,9 +819,12 @@ export function MatchesPage({
           || Boolean(t.apiName && normalizeApiName(t.apiName) === normalizeApiName(apiName))
           || normalizeTeamName(t.name) === normalizeTeamName(apiName));
         const newId = uid();
-        const code = donor?.code && !destUsedCodes.has(donor.code.toLowerCase())
-          ? (() => { destUsedCodes.add(donor.code.toLowerCase()); return donor.code.toLowerCase(); })()
-          : suggestApiShortCode(apiName, destUsedCodes);
+        const userCode = cleanShortCode(apiImportTeamCodes[apiTeamCodeKey(apiId, apiName)] ?? '');
+        const code = userCode && isValidShortCode(userCode) && !destUsedCodes.has(userCode)
+          ? (() => { destUsedCodes.add(userCode); return userCode; })()
+          : donor?.code && !destUsedCodes.has(donor.code.toLowerCase())
+            ? (() => { destUsedCodes.add(donor.code.toLowerCase()); return donor.code.toLowerCase(); })()
+            : suggestApiShortCode(apiName, destUsedCodes);
         const voiceCopied = donor?.hasVoiceClip ? await window.footballPos.teamVoice.copy(donor.id, newId) : false;
         const created: Team = {
           id: newId,
@@ -1246,9 +1315,9 @@ export function MatchesPage({
                         style={{ margin: 0, padding: '5px 9px', fontSize: '11px' }}
                         onClick={() => setApiImportDrafts(prev => {
                           const next = { ...prev };
-                          const anyConfirmed = selectedFixturesList.some(f => !(next[f.id]?.provisional ?? true));
+                          const anyConfirmed = selectedFixturesList.some(f => !(next[f.id]?.provisional ?? apiImportProvisional));
                           for (const f of selectedFixturesList) {
-                            next[f.id] = { ...(next[f.id] ?? { bdCode: apiImportBdCode, ouCode: apiImportOuCode, bodyBaseSide: 'home', provisional: true }), provisional: anyConfirmed };
+                            next[f.id] = { ...(next[f.id] ?? { bdCode: apiImportBdCode, ouCode: apiImportOuCode, bodyBaseSide: 'home', provisional: apiImportProvisional }), provisional: anyConfirmed };
                           }
                           return next;
                         })}
@@ -1257,12 +1326,33 @@ export function MatchesPage({
                       </button>
                     </div>
                   </div>
+                  {(() => {
+                    const activeByCode = new Map(teams.map(t => [t.code.toLowerCase(), t]));
+                    const batchCodeOwners = new Map<string, Set<string>>();
+                    for (const fx of selectedFixturesList) {
+                      for (const [id, name] of [[fx.homeId, fx.home], [fx.awayId, fx.away]] as const) {
+                        if (findActiveApiTeam(id, name)) continue;
+                        const code = cleanShortCode(apiImportTeamCodes[apiTeamCodeKey(id, name)] ?? '');
+                        if (!code) continue;
+                        const keys = batchCodeOwners.get(code) ?? new Set<string>();
+                        keys.add(apiTeamCodeKey(id, name));
+                        batchCodeOwners.set(code, keys);
+                      }
+                    }
+                    const hasApiCodeProblem = (apiId: number, apiName: string) => {
+                      if (findActiveApiTeam(apiId, apiName)) return false;
+                      const code = cleanShortCode(apiImportTeamCodes[apiTeamCodeKey(apiId, apiName)] ?? '');
+                      if (!code || !isValidShortCode(code)) return true;
+                      if (activeByCode.has(code)) return true;
+                      return (batchCodeOwners.get(code)?.size ?? 0) > 1;
+                    };
+                    return (
                   <div className="table-wrap api-modal-table-wrap">
                     <table>
                       <thead>
                         <tr>
                           <th>Time</th>
-                          <th>Match (ဘယ် vs ညာ)</th>
+                          <th>Match (ဘယ် vs ညာ) &amp; Short Code</th>
                           <th>BD အခြေခံ</th>
                           <th>BD Rule</th>
                           <th>O/U Rule</th>
@@ -1274,8 +1364,16 @@ export function MatchesPage({
                           const swapped = Boolean(apiImportSwappedIds[f.id]);
                           const homeKnown = resolveApiKnownTeam(f.homeId, f.home);
                           const awayKnown = resolveApiKnownTeam(f.awayId, f.away);
+                          const leftApiId = swapped ? f.awayId : f.homeId;
+                          const leftApiName = swapped ? f.away : f.home;
+                          const rightApiId = swapped ? f.homeId : f.awayId;
+                          const rightApiName = swapped ? f.home : f.away;
                           const leftName = swapped ? (awayKnown?.name ?? f.away) : (homeKnown?.name ?? f.home);
                           const rightName = swapped ? (homeKnown?.name ?? f.home) : (awayKnown?.name ?? f.away);
+                          const leftActive = findActiveApiTeam(leftApiId, leftApiName);
+                          const rightActive = findActiveApiTeam(rightApiId, rightApiName);
+                          const leftCodeKey = apiTeamCodeKey(leftApiId, leftApiName);
+                          const rightCodeKey = apiTeamCodeKey(rightApiId, rightApiName);
                           const draft = apiImportDrafts[f.id] ?? {
                             bdCode: apiImportBdCode,
                             ouCode: apiImportOuCode,
@@ -1292,11 +1390,49 @@ export function MatchesPage({
                             setApiImportError('');
                             setApiImportDrafts(prev => ({ ...prev, [f.id]: { ...draft, ...patch } }));
                           };
+                          const updateTeamCode = (key: string, val: string) => {
+                            setApiImportError('');
+                            setApiImportTeamCodes(prev => ({ ...prev, [key]: cleanShortCode(val) }));
+                          };
                           return (
                             <tr key={f.id}>
                               <td style={{ whiteSpace: 'nowrap' }}><b>{mmTimeHHMM(f.kickoffAt)}</b></td>
                               <td>
-                                <div><b>{leftName}</b> <em style={{ fontStyle: 'normal', color: '#7a8d7d' }}>vs</em> <b>{rightName}</b></div>
+                                <div className="api-step2-teams-row">
+                                  <div className="inline-team-cell">
+                                    <b>{leftName}</b>
+                                    <div className="inline-team-code-row">
+                                      {leftActive ? (
+                                        <span className="inline-team-code-locked" title="ရှိပြီးသား Short Code">{leftActive.code}</span>
+                                      ) : (
+                                        <input
+                                          className={`inline-team-code-input ${hasApiCodeProblem(leftApiId, leftApiName) ? 'ai-invalid-input' : ''}`}
+                                          maxLength={12}
+                                          placeholder="code"
+                                          value={apiImportTeamCodes[leftCodeKey] ?? ''}
+                                          onChange={e => updateTeamCode(leftCodeKey, e.target.value)}
+                                        />
+                                      )}
+                                    </div>
+                                  </div>
+                                  <em style={{ fontStyle: 'normal', color: '#7a8d7d', paddingTop: '2px' }}>vs</em>
+                                  <div className="inline-team-cell">
+                                    <b>{rightName}</b>
+                                    <div className="inline-team-code-row">
+                                      {rightActive ? (
+                                        <span className="inline-team-code-locked" title="ရှိပြီးသား Short Code">{rightActive.code}</span>
+                                      ) : (
+                                        <input
+                                          className={`inline-team-code-input ${hasApiCodeProblem(rightApiId, rightApiName) ? 'ai-invalid-input' : ''}`}
+                                          maxLength={12}
+                                          placeholder="code"
+                                          value={apiImportTeamCodes[rightCodeKey] ?? ''}
+                                          onChange={e => updateTeamCode(rightCodeKey, e.target.value)}
+                                        />
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
                                 <button
                                   type="button"
                                   className={`btn-swap-order ${swapped ? 'swapped' : ''}`}
@@ -1358,6 +1494,8 @@ export function MatchesPage({
                       </tbody>
                     </table>
                   </div>
+                    );
+                  })()}
                   <div className="api-import-footer">
                     {enabledChannels.length > 1 && (
                       <div className="viber-channel-selector" style={{ margin: '0' }}>
@@ -1518,6 +1656,7 @@ export function MatchesPage({
         activeBookmaker={activeBookmaker}
         channels={enabledChannels}
         teams={teams}
+        allTeams={allTeams}
         customAliases={store.settings.customRuleAliases}
         onCommitMatches={commitAiMatches}
       />

@@ -27,6 +27,7 @@ import {
   type AiExtractedMatchDraft,
 } from './geminiHelpers';
 import { buildAiReportPdfHtml, executeAiReportSpec } from './reportEngine';
+import { cleanShortCode, isValidShortCode, normalizeTeamName } from '../utils/betting';
 
 /* ---------------- Shared Helpers ---------------- */
 
@@ -233,6 +234,7 @@ export function AiMatchImportModal({
   activeBookmaker,
   channels,
   teams,
+  allTeams = [],
   customAliases,
   onCommitMatches,
 }: {
@@ -242,6 +244,7 @@ export function AiMatchImportModal({
   activeBookmaker: string;
   channels: Channel[];
   teams: Team[];
+  allTeams?: Team[];
   customAliases?: Store['settings']['customRuleAliases'];
   onCommitMatches: (drafts: AiExtractedMatchDraft[], targetChannelIds: string[]) => Promise<void>;
 }) {
@@ -295,6 +298,7 @@ export function AiMatchImportModal({
         text,
         media,
         teams,
+        allTeams,
         defaultBdCode: defaultBd.trim().toUpperCase(),
         defaultOuCode: defaultOu.trim().toUpperCase(),
       });
@@ -311,12 +315,85 @@ export function AiMatchImportModal({
     }
   };
 
+  const existingTeamByNorm = new Map<string, Team>();
+  const existingTeamByCode = new Map<string, Team>();
+  for (const t of teams) {
+    existingTeamByNorm.set(normalizeTeamName(t.name), t);
+    existingTeamByCode.set(t.code.toLowerCase(), t);
+  }
+
+  const newTeamCodeOwners = new Map<string, Map<string, string>>();
+  for (const d of drafts) {
+    if (!d.selected) continue;
+    for (const [teamName, rawCode] of [[d.home, d.homeCode], [d.away, d.awayCode]] as const) {
+      const cleanName = teamName.trim();
+      const norm = normalizeTeamName(cleanName);
+      if (!norm || existingTeamByNorm.has(norm)) continue;
+      const code = cleanShortCode(rawCode);
+      if (!code) continue;
+      const owners = newTeamCodeOwners.get(code) ?? new Map<string, string>();
+      if (!owners.has(norm)) owners.set(norm, cleanName);
+      newTeamCodeOwners.set(code, owners);
+    }
+  }
+
+  const isCodeProblem = (selected: boolean, teamName: string, rawCode: string): boolean => {
+    if (!selected) return false;
+    const norm = normalizeTeamName(teamName.trim());
+    if (!norm || existingTeamByNorm.has(norm)) return false;
+    const code = cleanShortCode(rawCode);
+    if (!code || !isValidShortCode(code)) return true;
+    if (existingTeamByCode.has(code)) return true;
+    return (newTeamCodeOwners.get(code)?.size ?? 0) > 1;
+  };
+
+  const updateNewTeamCode = (targetName: string, nextValue: string, idx: number, field: 'homeCode' | 'awayCode') => {
+    const cleaned = cleanShortCode(nextValue);
+    const targetNorm = normalizeTeamName(targetName.trim());
+    setDrafts(curr =>
+      curr.map((item, i) => {
+        const nextItem = i === idx ? { ...item, [field]: cleaned } : { ...item };
+        if (targetNorm) {
+          if (normalizeTeamName(nextItem.home.trim()) === targetNorm && !existingTeamByNorm.has(targetNorm)) {
+            nextItem.homeCode = cleaned;
+          }
+          if (normalizeTeamName(nextItem.away.trim()) === targetNorm && !existingTeamByNorm.has(targetNorm)) {
+            nextItem.awayCode = cleaned;
+          }
+        }
+        return nextItem;
+      }),
+    );
+  };
+
   const handleCommit = async () => {
     const chosen = drafts.filter(d => d.selected);
     if (!chosen.length) return setError('ထည့်သွင်းမည့် Match အနည်းဆုံး ၁ ပွဲ ရွေးပါ။');
     if (!targets.length) return setError('ထည့်သွင်းမည့် Channel အနည်းဆုံး ၁ ခု ရွေးပါ။');
+    const batchNewCodes = new Map<string, { norm: string; displayName: string }>();
     for (const d of chosen) {
       if (!d.home.trim() || !d.away.trim()) return setError('Team name မပြည့်စုံသော Row ရှိနေပါသည်။');
+      if (normalizeTeamName(d.home.trim()) === normalizeTeamName(d.away.trim())) {
+        return setError(`${d.home} vs ${d.away}: တူညီသော Team ၂ ခု ဖြစ်နေပါသည်။`);
+      }
+      for (const [sideName, rawCode] of [[d.home, d.homeCode], [d.away, d.awayCode]] as const) {
+        const cleanName = sideName.trim();
+        const norm = normalizeTeamName(cleanName);
+        if (existingTeamByNorm.has(norm)) continue;
+        const code = cleanShortCode(rawCode);
+        if (!code || !isValidShortCode(code)) {
+          return setError(`${cleanName}: Short code ကို a-z, 0-9 ဖြင့်သာ ထည့်ပါ (ဥပမာ ars)။`);
+        }
+        const existingOwner = existingTeamByCode.get(code);
+        if (existingOwner) {
+          return setError(`“${cleanName}” ၏ Short code “${code}” သည် ရှိပြီးသား “${existingOwner.name}” နှင့် တူနေပါသည်။`);
+        }
+        const batchOwner = batchNewCodes.get(code);
+        if (batchOwner && batchOwner.norm !== norm) {
+          return setError(`Short code “${code}” သည် “${batchOwner.displayName}” နှင့် “${cleanName}” တွင် ထပ်နေပါသည်။`);
+        }
+        batchNewCodes.set(code, { norm, displayName: cleanName });
+      }
       if (d.bdCode.trim() && !parseMyanmarOdds(d.bdCode.trim(), customAliases)) {
         return setError(`${d.home} vs ${d.away}: BD rule “${d.bdCode}” ကို Auto-Calculate မသိပါ။`);
       }
@@ -399,24 +476,42 @@ export function AiMatchImportModal({
           </div>
         ) : (
           <div className="ai-modal-stack">
-            <small className="muted">Model: {modelUsed} · ဘယ်/ညာ အစဉ်နှင့် Rule code များကို လိုအပ်လျှင် ပြင်ဆင်ပြီး ထည့်သွင်းပါ။ Team မရှိသေးပါက Auto ထည့်ပေးမည်။</small>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <small className="muted">Model: {modelUsed} · Team အသစ်များအတွက် Short code ထည့်/ပြင်နိုင်ပြီး Default ယာယီ Unchecked ဖြစ်သည်။</small>
+              <button
+                type="button"
+                className="secondary"
+                style={{ margin: 0, padding: '4px 10px', fontSize: '12px' }}
+                onClick={() => {
+                  const anyUnchecked = drafts.some(d => !d.provisional);
+                  setDrafts(curr => curr.map(item => ({ ...item, provisional: anyUnchecked })));
+                }}
+              >
+                All ယာယီ / အတည် ပြောင်း
+              </button>
+            </div>
             <div className="table-wrap api-modal-table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>ရွေး</th>
                     <th>Time</th>
-                    <th>Home (ဘယ်) vs Away (ညာ)</th>
+                    <th>Home (ဘယ်) vs Away (ညာ) &amp; Short Code</th>
                     <th>Swap</th>
                     <th>BD Rule</th>
                     <th>O/U Rule</th>
                     <th>BD အခြေခံ</th>
+                    <th>ယာယီ</th>
                   </tr>
                 </thead>
                 <tbody>
                   {drafts.map((d, idx) => {
                     const bdOk = !d.bdCode.trim() || Boolean(parseMyanmarOdds(d.bdCode.trim(), customAliases));
                     const ouOk = !d.ouCode.trim() || Boolean(parseMyanmarOdds(d.ouCode.trim(), customAliases));
+                    const existingHome = existingTeamByNorm.get(normalizeTeamName(d.home.trim()));
+                    const existingAway = existingTeamByNorm.get(normalizeTeamName(d.away.trim()));
+                    const homeCodeErr = isCodeProblem(d.selected, d.home, d.homeCode);
+                    const awayCodeErr = isCodeProblem(d.selected, d.away, d.awayCode);
                     return (
                       <tr key={d.id}>
                         <td>
@@ -429,24 +524,54 @@ export function AiMatchImportModal({
                         </td>
                         <td>
                           <input
-                            style={{ width: '68px', padding: '5px' }}
+                            style={{ width: '64px', padding: '5px' }}
                             value={d.time}
                             onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, time: e.target.value } : item))}
                           />
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                            <input
-                              style={{ minWidth: '105px', padding: '5px' }}
-                              value={d.home}
-                              onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, home: e.target.value } : item))}
-                            />
-                            <span>vs</span>
-                            <input
-                              style={{ minWidth: '105px', padding: '5px' }}
-                              value={d.away}
-                              onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, away: e.target.value } : item))}
-                            />
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'flex-start' }}>
+                            <div className="inline-team-cell">
+                              <input
+                                style={{ minWidth: '100px', padding: '5px' }}
+                                value={d.home}
+                                onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, home: e.target.value } : item))}
+                              />
+                              <div className="inline-team-code-row">
+                                {existingHome ? (
+                                  <span className="inline-team-code-locked" title="ရှိပြီးသား Short Code">{existingHome.code}</span>
+                                ) : (
+                                  <input
+                                    className={`inline-team-code-input ${homeCodeErr ? 'ai-invalid-input' : ''}`}
+                                    maxLength={12}
+                                    placeholder="code"
+                                    value={d.homeCode}
+                                    onChange={e => updateNewTeamCode(d.home, e.target.value, idx, 'homeCode')}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                            <span style={{ paddingTop: '6px', fontSize: '12px' }}>vs</span>
+                            <div className="inline-team-cell">
+                              <input
+                                style={{ minWidth: '100px', padding: '5px' }}
+                                value={d.away}
+                                onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, away: e.target.value } : item))}
+                              />
+                              <div className="inline-team-code-row">
+                                {existingAway ? (
+                                  <span className="inline-team-code-locked" title="ရှိပြီးသား Short Code">{existingAway.code}</span>
+                                ) : (
+                                  <input
+                                    className={`inline-team-code-input ${awayCodeErr ? 'ai-invalid-input' : ''}`}
+                                    maxLength={12}
+                                    placeholder="code"
+                                    value={d.awayCode}
+                                    onChange={e => updateNewTeamCode(d.away, e.target.value, idx, 'awayCode')}
+                                  />
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td>
@@ -454,7 +579,15 @@ export function AiMatchImportModal({
                             type="button"
                             className="secondary"
                             style={{ padding: '4px 7px', margin: 0, fontSize: '11px' }}
-                            onClick={() => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, home: item.away, away: item.home } : item))}
+                            onClick={() =>
+                              setDrafts(curr =>
+                                curr.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, home: item.away, away: item.home, homeCode: item.awayCode, awayCode: item.homeCode }
+                                    : item,
+                                ),
+                              )
+                            }
                           >
                             ⇄
                           </button>
@@ -462,7 +595,7 @@ export function AiMatchImportModal({
                         <td>
                           <input
                             className={!bdOk ? 'ai-invalid-input' : ''}
-                            style={{ width: '74px', padding: '5px' }}
+                            style={{ width: '72px', padding: '5px' }}
                             value={d.bdCode}
                             onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, bdCode: e.target.value.toUpperCase() } : item))}
                           />
@@ -470,7 +603,7 @@ export function AiMatchImportModal({
                         <td>
                           <input
                             className={!ouOk ? 'ai-invalid-input' : ''}
-                            style={{ width: '74px', padding: '5px' }}
+                            style={{ width: '72px', padding: '5px' }}
                             value={d.ouCode}
                             onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, ouCode: e.target.value.toUpperCase() } : item))}
                           />
@@ -484,6 +617,14 @@ export function AiMatchImportModal({
                           >
                             {d.bodyBaseSide === 'home' ? 'ဘယ်' : 'ညာ'}
                           </button>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            style={{ width: 'auto' }}
+                            checked={Boolean(d.provisional)}
+                            onChange={e => setDrafts(curr => curr.map((item, i) => i === idx ? { ...item, provisional: e.target.checked } : item))}
+                          />
                         </td>
                       </tr>
                     );
